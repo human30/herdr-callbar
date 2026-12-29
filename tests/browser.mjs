@@ -68,7 +68,7 @@ const server = createServer(async (request, response) => {
         ...answer, near: await heardIn(tab),
         text: await tab.innerText("#note"),
         playing: await tab.evaluate(() => { const v = document.getElementById("voice"); return !!v.srcObject && !v.paused; }),
-        muted: await tab.evaluate(() => peer.getSenders()[0].track?.enabled === false),
+        muted: await tab.evaluate(() => peer?.getSenders()[0].track?.enabled === false),
       };
     } else if (request.url === "/note") answer = { text: await tab.innerText("#note") };
   } catch (error) { answer = { error: String(error) }; }

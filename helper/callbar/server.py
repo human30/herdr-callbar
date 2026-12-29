@@ -262,7 +262,7 @@ class Handler(BaseHTTPRequestHandler):
         elif path == "stop":
             call.stop()
         elif path == "mute":
-            call.mute(bool(asked.get("on")))
+            call.mute()
         elif path == "agents":
             agents = [a for a in asked.get("agents") or [] if isinstance(a, dict)]
             call.set_agents(agents[:200], str(asked.get("target") or ""))

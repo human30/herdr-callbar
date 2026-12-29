@@ -57,9 +57,9 @@ class Sound(test_codex.Whole):
         self.assertEqual((seen["near"]["state"], seen["playing"]), ("connected", True))
         self.assertIn("통화 중", seen["text"])
 
-        self.ask("mute", {"on": True})
+        self.ask("mute", {})
         until(lambda: self.tell("look")["muted"], what="muting")
-        self.ask("mute", {"on": False})
+        self.ask("mute", {})
         until(lambda: not self.tell("look")["muted"], what="unmuting")
 
         self.fake.user("테스트 돌려 줘")

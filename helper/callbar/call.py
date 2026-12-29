@@ -253,10 +253,12 @@ class Call:
         self._quietly(self.engine.hang_up)
         self._touch()
 
-    def mute(self, on: bool) -> None:
+    def mute(self) -> None:
+        """Off, or on again. The bar may be a moment behind, so it doesn't say which."""
+
         def change() -> None:
-            self.muted = on
-            self.page.mute(on)
+            self.muted = not self.muted
+            self.page.mute(self.muted)
             self._touch()
 
         self.post(change)

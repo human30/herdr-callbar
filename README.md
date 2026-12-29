@@ -70,7 +70,7 @@ To go back, press `Herdr's own look` at the bottom left, or pick `main` in the s
 | Where | What it does |
 |---|---|
 | Left | Your conversations by project, and which are working, waiting for you or done. One on another machine has that machine's name |
-| Middle | The conversation. Tool work is folded to one line; press it for the commands, the output and the changed lines. Press a picture to enlarge it |
+| Middle | The conversation, as wide as the window allows. Tool work is folded to one line; press it for the commands, the output and the changed lines. Press a picture to enlarge it |
 | Permission card | The choices exactly as they stand on the agent's screen. If the question changes while you press, nothing is sent and you see the new one |
 | Box | Enter sends, Shift+Enter starts a new line. Attach files with `+` or by dropping them, and pictures by pasting. The phone starts a call |
 | Top right | `Terminal` shows the live terminal. The button beside it opens Herdr's changes and files |

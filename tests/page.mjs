@@ -111,6 +111,11 @@ test("an answer comes apart into prose, tables, code and pictures", () => {
 test("a table fills the page or scrolls, and never runs thinner than its words", () => {
   const table = { head: ["화면", "메모"], rows: [["상품 목록", "그림을 보일 때만 불러와요, 그래서 처음 화면이 훨씬 빨리 떠요"]] };
   assert.equal(measure(table, 760).reduce((a, b) => a + b), 760);
+  const numbers = { head: ["화면", "전", "메모"], align: ["left", "right", "left"], rows: [["결제", "3.1초", "카드 스크립트를 뒤로 미뤘어요"]] };
+  for (const page of [300, 716, 1640, 3000]) assert.equal(measure(numbers, page).reduce((a, b) => a + b), page);
+  const [first, second, last] = measure(numbers, 3000);
+  assert.ok(first + second < 300 && last > 2700, "on a wide page the numbers stay beside their names");
+  assert.equal(measure({ head: ["a", "b"], align: ["right", "right"], rows: [["1", "2"]] }, 900).reduce((a, b) => a + b), 900);
   const wide = { head: Array(12).fill("이름이 긴 칸"), rows: [Array(12).fill("값")] };
   assert.ok(measure(wide, 760).every((w) => w >= 56));
 });

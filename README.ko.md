@@ -25,7 +25,7 @@ Claude Code, Codex, Antigravity가 이 컴퓨터에 있든 herdr에 연결된 �
 - herdr-app과 herdr-core (herdr-core 0.1.23의 명령에 맞춰 만들었어요)
 - 통화에만: Codex. `npm install -g @openai/codex`로 설치하고, `codex login`에서 **ChatGPT로** 로그인 (0.180.0에서 시험했어요)
 - Python 3.9 이상. 다른 패키지는 필요 없어요.
-- macOS나 Linux. 소리는 브라우저 탭이 맡아요.
+- macOS나 Linux. Mac에서 창 없이 통화하려면 Apple 개발자 도구도 있어야 해요. `git`이나 Homebrew를 쓰고 있다면 대개 이미 있고, 없으면 `xcode-select --install`로 받아요.
 
 화면만 쓸 거면 Codex가 없어도 돼요.
 
@@ -57,7 +57,7 @@ git -C ~/herdr-callbar pull
 ~/herdr-callbar/install --remove
 ```
 
-설치는 파일을 복사할 뿐 herdr의 설정은 바꾸지 않아요.
+설치는 파일을 복사할 뿐 herdr의 설정은 바꾸지 않아요. Mac에서는 통화할 때 소리를 맡을 창 없는 작은 앱(`Callbar.app`)도 `~/.local/share/herdr-callbar` 안에 만들어요. 소스는 [`helper/callbar/mac/sound.m`](helper/callbar/mac/sound.m) 한 파일이에요.
 들어가는 곳은 `~/.config/herdr-app`의 `mods/callbar`, `mods/quiet`, `layouts`, `themes`와 `~/.local/share/herdr-callbar`예요. 여기 파일을 직접 고쳤다면 업데이트할 때 새 파일로 덮어써요. 고친 화면을 지키려면 다른 이름으로 복사해 두세요.
 
 ## 화면
@@ -83,7 +83,8 @@ herdr-app do layout.switch --name quiet
 
 ## 통화하기
 
-1. `quiet` 화면에서 입력창의 전화 버튼을 눌러요. 통화하는 동안 위쪽에 막대가 떠요. 처음에는 브라우저 탭이 열리고 마이크를 써도 되는지 물어요. 허용하고 그 탭은 열어 두세요.
+1. `quiet` 화면에서 입력창의 전화 버튼을 눌러요. 통화하는 동안 위쪽에 막대가 떠요. 처음에는 macOS가 Callbar가 마이크를 써도 되는지 물어요. 허용하면 그다음부터는 아무 창도 뜨지 않아요.
+   - Linux에서는 브라우저 탭이 소리를 맡아요. 마이크를 허용하고 그 탭은 열어 두세요. Mac에서도 앱을 만들거나 켜지 못하면 브라우저가 대신하고, 막대에 이유가 나와요.
 2. 그냥 말해요. 말이 끝나고 1.4초쯤 조용하면 지금 보고 있는 에이전트에게 전해요.
 3. 에이전트가 일을 마치면 결과를 소리로 알려 줘요.
 
@@ -146,7 +147,7 @@ herdr-app do app.theme --name quiet-day
 | 이름 | 뜻 | 처음 값 |
 |---|---|---|
 | `language` | `ko` 또는 `en` | 컴퓨터 언어 |
-| `browser` | 소리를 맡을 브라우저, 예: `Google Chrome` | 기본 브라우저 |
+| `browser` | 소리를 맡을 브라우저, 예: `Google Chrome`. Mac에서 쓰면 창 없는 앱 대신 이 브라우저를 써요 | Mac은 창 없는 앱, 나머지는 기본 브라우저 |
 | `instructions` | 목소리에게 하는 부탁, 예: `"더 천천히 말해 줘"` | 없음 |
 | `tell_agent` | 통화의 첫 요청에 "말로 한 요청"이라는 메모를 붙일지 | `true` |
 | `idle_minutes`, `max_minutes` | 조용할 때 끊는 시간, 가장 긴 통화 | `5`, `60` |
@@ -158,21 +159,22 @@ herdr-app do app.theme --name quiet-day
 ## 알아 둘 것
 
 - Codex의 실시간 음성은 아직 **실험 기능**이에요. Codex를 올린 뒤 갑자기 안 되면 이것부터 의심하세요.
-- 화면은 진짜 herdr-app 0.1.21(리눅스)에서, 통화는 가짜 ChatGPT와 흉내 낸 herdr로 시험했어요. 진짜 에이전트의 기록, 진짜 구독, 진짜 원격 기기, Mac에서는 아직 해 보지 않았어요.
+- 화면은 진짜 herdr-app 0.1.21(리눅스)에서, 통화는 가짜 ChatGPT와 흉내 낸 herdr로 시험했어요. 브라우저 탭으로 하는 통화는 Mac에서 진짜 구독으로도 됐어요. 창 없는 앱은 GitHub의 Mac에서 가짜 ChatGPT로만 해 봤어요. 진짜 에이전트의 기록과 진짜 원격 기기로는 아직 해 보지 않았어요.
 - 화면이 읽을 줄 아는 기록은 Claude Code, Codex, Antigravity 셋이에요. 다른 에이전트는 터미널로 보여 줘요. 이 셋도 기록의 모양이 바뀌면 대화가 안 보일 수 있고, 그때도 터미널은 그대로예요.
 - 긴 대화는 끝에서 3MB만 읽어요. 코드 블록은 끌어서 고르지 못하고 `복사` 단추로 복사해요.
 - 여러 개를 고르거나 글을 써넣는 질문은 말로 답하지 못해요. 화면에서 직접 골라 주세요.
 - herdr에 상태를 알리지 않는 에이전트에게는 말을 전할 수 있지만, 언제 끝났는지 알 수 없어요.
-- 소리를 맡은 브라우저 탭을 닫으면 통화도 끊겨요.
+- 브라우저 탭이 소리를 맡고 있을 때 그 탭을 닫으면 통화도 끊겨요.
+- 마이크를 거절했다면 **시스템 설정 > 개인정보 보호 및 보안 > 마이크**에서 Callbar를 켜세요. 앱의 소스가 바뀐 업데이트 뒤에는 macOS가 마이크를 한 번 더 물어요.
 
 안 될 때는 `~/.config/herdr-callbar/helper.log`를 보세요. 막대나 화면이 안 보이면 `herdr-app check ~/.config/herdr-app/mods/callbar`(화면은 `mods/quiet`)가 이유를 알려 줘요.
 
 ## 만든 방식
 
 ```
-마이크, 스피커 ── 브라우저 탭 ═(WebRTC)═ ChatGPT 라이브
-                     │                      ║
-herdr 막대 ───── 도우미(Python) ───── codex app-server
+마이크, 스피커 ── 창 없는 앱(Mac)이나 브라우저 탭 ═(WebRTC)═ ChatGPT 라이브
+                     │                                   ║
+herdr 막대 ───── 도우미(Python) ────────────────── codex app-server
                      │
                     hc ───── t7 (이 컴퓨터), vps/t7 (원격)
 ```

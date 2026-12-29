@@ -24,8 +24,8 @@ The pictures are the real herdr-app (on Linux) with made-up conversations. Fonts
 
 - herdr-app and herdr-core (made for the commands of herdr-core 0.1.23)
 - Python 3.9 or newer, and no other packages
-- macOS or Linux
-- For calls only: Codex. Install it with `npm install -g @openai/codex` and sign in **with ChatGPT** in `codex login` (tested with 0.180.0). A browser tab takes care of the sound.
+- macOS or Linux. For calls without a browser window on a Mac, Apple's developer tools as well. If you use `git` or Homebrew you most likely have them; if not, run `xcode-select --install`.
+- For calls only: Codex. Install it with `npm install -g @openai/codex` and sign in **with ChatGPT** in `codex login` (tested with 0.180.0).
 
 Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set.
 
@@ -55,7 +55,7 @@ Remove (your settings stay in `~/.config/herdr-callbar`). If you are in the `qui
 ~/herdr-callbar/install --remove
 ```
 
-The installer only copies files and changes none of Herdr's settings. They go to `mods/callbar`, `mods/quiet`, `layouts` and `themes` in `~/.config/herdr-app`, and to `~/.local/share/herdr-callbar`. An update writes over changes you made to these files, so keep a layout of your own under another name.
+The installer only copies files and changes none of Herdr's settings. On a Mac it also builds a small app without a window (`Callbar.app` in `~/.local/share/herdr-callbar`) that carries the sound of a call. Its source is one file, [`helper/callbar/mac/sound.m`](helper/callbar/mac/sound.m). They go to `mods/callbar`, `mods/quiet`, `layouts` and `themes` in `~/.config/herdr-app`, and to `~/.local/share/herdr-callbar`. An update writes over changes you made to these files, so keep a layout of your own under another name.
 
 ## The layout
 
@@ -79,7 +79,8 @@ Conversations are drawn from the records the agents keep themselves. They are re
 
 ## Calls
 
-1. In the `quiet` layout, press the phone in the box. The call shows at the top while it lasts. The first time, a browser tab opens and asks for the microphone. Allow it and leave the tab open.
+1. In the `quiet` layout, press the phone in the box. The call shows at the top while it lasts. The first time, macOS asks whether Callbar may use the microphone. Allow it, and from then on no window opens.
+   - On Linux a browser tab carries the sound: allow the microphone and leave the tab open. A Mac does the same when the app can't be built or started, and the bar says why.
 2. Just talk. After about 1.4 seconds of silence, your words go to the agent you are looking at.
 3. When the agent is done, you hear the result.
 
@@ -142,7 +143,7 @@ Make `~/.config/herdr-callbar/config.json` if you want any of these, and run `in
 | Name | Meaning | Default |
 |---|---|---|
 | `language` | `ko` or `en` | your computer's |
-| `browser` | The browser for the sound, such as `Google Chrome` | your default browser |
+| `browser` | The browser for the sound, such as `Google Chrome`. On a Mac this replaces the app without a window | the app on a Mac, else your default browser |
 | `instructions` | A wish for the voice, such as `"speak more slowly"` | none |
 | `tell_agent` | Whether a call's first request carries a note that it was spoken | `true` |
 | `idle_minutes`, `max_minutes` | When a quiet call ends, and the longest call | `5`, `60` |
@@ -154,21 +155,22 @@ Make `~/.config/herdr-callbar/config.json` if you want any of these, and run `in
 ## Good to know
 
 - Live voice in Codex is still **an experimental feature**. If calls stop working after a Codex update, look there first.
-- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations; calls with a made-up ChatGPT and a made-up Herdr. **Not tried yet:** the records of real agents, a real ChatGPT plan, a real remote machine, and a Mac.
+- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations; calls with a made-up ChatGPT and a made-up Herdr, and through a browser tab also on a Mac with a real ChatGPT plan. **Not tried yet:** the app without a window with a real ChatGPT plan, the records of real agents, and a real remote machine.
 - The layout can read the records of Claude Code, Codex and Antigravity. Other agents show as terminals. If one of the three changes how it writes its record, its conversation may not show. The terminal still does.
 - Of a long conversation, the last 3 MB are read. Code blocks can't be selected with the mouse; use `Copy`.
 - Questions with several answers, or with text to type, can't be answered by voice. Answer them on the screen.
 - An agent that does not report its status to Herdr can be talked to, but nothing knows when it is done.
-- Closing the browser tab that carries the sound ends the call.
+- When a browser tab carries the sound, closing it ends the call.
+- If you said no to the microphone, turn Callbar on in **System Settings > Privacy & Security > Microphone**. After an update that changes the app's source, macOS asks once more.
 
 If something does not work, look at `~/.config/herdr-callbar/helper.log`. If the bar or the layout does not show, `herdr-app check ~/.config/herdr-app/mods/callbar` (or `mods/quiet`) says why.
 
 ## How it is made
 
 ```
-microphone, speaker ── browser tab ═(WebRTC)═ ChatGPT live voice
-                           │                      ║
-Herdr's call bar ───── helper (Python) ───── codex app-server
+microphone, speaker ── app without a window (Mac) or browser tab ═(WebRTC)═ ChatGPT live voice
+                           │                                                    ║
+Herdr's call bar ───── helper (Python) ─────────────────────────────────── codex app-server
                            │
                           hc ───── t7 (this computer), vps/t7 (another machine)
 ```

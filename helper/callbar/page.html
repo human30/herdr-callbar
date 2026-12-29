@@ -20,6 +20,8 @@ const say = /*WORDS*/{};
 const $ = id => document.getElementById(id);
 const note = (text, on = false) => { $("note").textContent = text; document.body.classList.toggle("on", on); };
 const post = (path, value = {}) => fetch(path, { method: "POST", body: JSON.stringify(value) }).catch(() => {});
+// Only the app on a Mac has this. It has no window, so it has to be told when it isn't needed.
+const app = window.webkit?.messageHandlers?.callbar;
 let peer, mic, channel, muted = false, turn = 0;
 note(say.ready);
 
@@ -86,11 +88,11 @@ const orders = {
   hang_up() { muted = false; hangUp(say.ready); },
   mute({ on }) { muted = on; if (mic) mic.getAudioTracks().forEach(track => { track.enabled = !on; }); },
   frames({ frames }) { if (channel && channel.readyState === "open") frames.forEach(frame => channel.send(frame)); },
-  retire() { wire.close(); hangUp(say.retired); },
+  retire() { wire.close(); hangUp(say.retired); app?.postMessage("over"); },
 };
-const wire = new EventSource("events");
+const wire = new EventSource(app ? "events?app=1" : "events");
 wire.onmessage = event => { const order = JSON.parse(event.data); orders[order.do](order); };
 wire.onopen = () => { if (!peer) note(say.ready); };
-wire.onerror = () => { hangUp(say.lost); };
+wire.onerror = () => { hangUp(say.lost); app?.postMessage("over"); };
 </script>
 </html>

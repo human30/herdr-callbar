@@ -66,6 +66,7 @@ class Call:
     def __init__(self, engine: Any, herdr: Herdr, config: dict[str, Any], page: Any):
         """``page`` is the browser side: ``call()``, ``hang_up()``, ``mute(on)``, ``frames(list)``."""
         self.engine, self.herdr, self.config, self.page = engine, herdr, config, page
+        page.on_why = self._touch
         self.language = strings.pick_language(str(config.get("language") or ""))
         self.words = strings.words_for(self.language)
         self.changed = threading.Condition()
@@ -124,7 +125,8 @@ class Call:
     def _tick(self) -> None:
         now = time.monotonic()
         if self.status in ("starting", "rejoining") and now - self._asked_start > START_S:
-            self._end("no_page" if self.status == "starting" else "dropped")
+            nobody = "mic_unanswered" if self.page.in_app else "no_page"
+            self._end(nobody if self.status == "starting" else "dropped")
         if self.status != "talking":
             return
         if self._asking:
@@ -273,10 +275,12 @@ class Call:
         self.post(change)
 
     def page_lost(self) -> None:
-        self.post(lambda: self._end("page_gone") if self.live else None)
+        code = "app_gone" if self.page.in_app else "page_gone"
+        self.post(lambda: self._end(code) if self.live else None)
 
     def mic_refused(self) -> None:
-        self.post(lambda: self._end("no_mic") if self.status != "ended" else None)
+        code = "no_mic_app" if self.page.in_app else "no_mic"
+        self.post(lambda: self._end(code) if self.status != "ended" else None)
 
     # -- what the engine tells us --
 
@@ -806,6 +810,8 @@ class Call:
             (j for j in self.jobs.values() if j.question), None
         )
         message = self.words["click_page"] if self.need_click and self.live else ""
+        if not message and self.page.why and self.status in ("starting", "talking") and not self.lines:
+            message = self.words[self.page.why]  # Why a browser opens on a Mac.
         if self.code:
             message = strings.explain(self.words, self.code, self.detail)
         question = asking.question if asking else None

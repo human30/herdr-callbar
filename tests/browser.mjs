@@ -44,7 +44,7 @@ async function pickUp(offer) {
 const heardIn = async page => page.evaluate(async () => {
   const stats = [...(await window.peer.getStats()).values()];
   const sound = stats.find(s => s.type === "inbound-rtp" && s.kind === "audio") || {};
-  return { state: window.peer.connectionState, energy: sound.totalAudioEnergy || 0 };
+  return { state: window.peer.connectionState, energy: sound.totalAudioEnergy || 0, packets: sound.packetsReceived || 0 };
 });
 
 let tab;
@@ -63,8 +63,9 @@ const server = createServer(async (request, response) => {
       await tab.goto(body);
     } else if (request.url === "/pick-up") answer = { sdp: await pickUp(body) };
     else if (request.url === "/look") {
-      answer = {
-        far: await heardIn(far), near: await heardIn(tab), notes: await far.evaluate(() => notes),
+      answer = { far: await heardIn(far), notes: await far.evaluate(() => notes) };
+      if (tab) answer = {
+        ...answer, near: await heardIn(tab),
         text: await tab.innerText("#note"),
         playing: await tab.evaluate(() => { const v = document.getElementById("voice"); return !!v.srcObject && !v.paused; }),
         muted: await tab.evaluate(() => peer.getSenders()[0].track?.enabled === false),

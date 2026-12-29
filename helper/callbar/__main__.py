@@ -11,7 +11,7 @@ import time
 from typing import Any
 from urllib.request import ProxyHandler, build_opener
 
-from . import Problem, __version__, engines, strings
+from . import Problem, __version__, engines, mac, strings
 from .call import Call
 from .codex import find_program
 from .herdr import Herdr
@@ -111,7 +111,7 @@ def start() -> int:
 
 
 def check() -> int:
-    """Say what is still missing for a call. Nothing is spent."""
+    """Say what is still missing for a call, and make the Mac's app. Nothing is spent."""
     config = settings()
     words = strings.words_for(strings.pick_language(str(config.get("language") or "")))
     missing = []
@@ -130,13 +130,22 @@ def check() -> int:
         print(strings.explain(words, problem.code, problem.detail))
     if not missing:
         print(words["all_there"].format(left))
+    if sys.platform == "darwin" and not config.get("browser"):
+        try:
+            mac.build()
+        except Problem as problem:  # A browser does as well.
+            print(strings.explain(words, problem.code, problem.detail))
     return 1 if missing else 0
 
 
 def serve() -> int:
     config = settings()
     door = Door(int(config.get("port") or PORT), token())
-    page = Page(door.url, folder(), str(config.get("browser") or ""))
+    browser = str(config.get("browser") or "")
+    launch, why = None, ""
+    if sys.platform == "darwin" and not browser:
+        launch, why = (mac.launch, "") if mac.is_current() else (None, "no_app")
+    page = Page(door.url, folder(), browser, launch, why)
     try:
         engine = engines.build(str(config.get("engine") or "chatgpt"), config, empty())
     except Problem as problem:
@@ -151,7 +160,8 @@ def serve() -> int:
     except KeyboardInterrupt:
         pass
     call.stop()
-    time.sleep(0.5)  # The browser hangs up in this time.
+    time.sleep(0.5)  # The page hangs up in this time.
+    page.end()
     door.leave()
     engine.close()
     return 0

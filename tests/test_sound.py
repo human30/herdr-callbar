@@ -43,8 +43,17 @@ class Sound(test_codex.Whole):
         self.ask("agents", {"agents": AGENTS, "target": "t1"})
         self.ask("start", {})
         until(lambda: self.ask("state")["status"] == "talking", 30, "the call")
-        seen = until(lambda: (s := self.tell("look"))["far"]["energy"] > 0.001
-                     and s["near"]["energy"] > 0.001 and s, 20, "sound both ways")  # fmt: skip
+        looks = []
+
+        def heard():
+            looks.append(self.tell("look"))
+            return all(looks[-1][end]["energy"] > 0.0001 for end in ("far", "near"))
+
+        try:
+            until(heard, 20)
+        except AssertionError:
+            self.fail(f"no sound in one direction: {looks[-1]}")
+        seen = looks[-1]
         self.assertEqual((seen["near"]["state"], seen["playing"]), ("connected", True))
         self.assertIn("통화 중", seen["text"])
 

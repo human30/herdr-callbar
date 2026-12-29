@@ -166,7 +166,6 @@ class FakeChatGPT:
         raw = json.dumps(event).encode()
         size = bytes([len(raw)]) if len(raw) < 126 else b"\x7e" + struct.pack(">H", len(raw))
         self.lines[-1].write(b"\x81" + size + raw)
-        self.lines[-1].flush()
 
     def user(self, words, whole=True):
         if whole:
@@ -183,7 +182,6 @@ class FakeChatGPT:
     def drop(self):
         """End the side line from ChatGPT's side."""
         self.lines[-1].write(b"\x88\x02\x03\xe8")
-        self.lines[-1].flush()
 
     def told(self):
         """What the voice was given, with split messages put together again."""

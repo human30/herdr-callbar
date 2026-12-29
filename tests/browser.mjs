@@ -18,12 +18,16 @@ const far = await context.newPage();
 await far.goto("about:blank");
 
 async function pickUp(offer) {
+  await far.mouse.click(5, 5); // Chrome lets a page make sound only after a click.
   return far.evaluate(async offer => {
     const peer = window.peer = new RTCPeerConnection();
     window.notes = [];
     window.sound = new AudioContext();
     const tone = sound.createOscillator(), out = sound.createMediaStreamDestination();
     tone.connect(out); tone.start();
+    await sound.resume();
+    // Chrome measures sound that comes in only while something plays it.
+    peer.ontrack = event => { window.ear = new Audio(); ear.srcObject = event.streams[0]; ear.play(); };
     out.stream.getTracks().forEach(track => peer.addTrack(track, out.stream));
     peer.ondatachannel = event => { event.channel.onmessage = message => notes.push(message.data); };
     await peer.setRemoteDescription({ type: "offer", sdp: offer });

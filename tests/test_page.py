@@ -6,10 +6,13 @@ import shutil
 import tempfile
 import threading
 import unittest
+from urllib.request import ProxyHandler, build_opener
 
 from world import CallCase, until
 
 from callbar import server
+
+opener = build_opener(ProxyHandler({}))
 
 
 class Carrier(unittest.TestCase):
@@ -92,6 +95,27 @@ class Carrier(unittest.TestCase):
         self.page.hang_up()
         calling.join(2)
         self.assertEqual((calling.is_alive(), self.whys), (False, []))
+
+
+class Idle(CallCase):
+    def seen(self, in_app):
+        beat, server._BEAT_S = server._BEAT_S, 0.05
+        self.addCleanup(setattr, server, "_BEAT_S", beat)
+        door = server.Door(0, "t" * 32)
+        self.addCleanup(door.leave)
+        page = server.Page(door.url, self.folder, launch=(lambda _file: True) if in_app else None)
+        door.serve(self.call, page)
+        with opener.open(door.url + ("events?app=1" if in_app else "events"), timeout=5) as stream:
+            stream.readline()
+            before = door.seen
+            for _ in range(6):
+                stream.readline()
+            page.end()
+            return door.seen - before
+
+    def test_only_an_open_tab_keeps_the_helper_awake(self):
+        self.assertGreater(self.seen(in_app=False), 0)
+        self.assertEqual(self.seen(in_app=True), 0)
 
 
 class Reasons(CallCase):

@@ -106,6 +106,12 @@ class Install(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "darwin", "needs a Mac")
     def test_a_mac_gets_its_app(self):
         os.makedirs(self.herdr)
+        self.env["DEVELOPER_DIR"] = "/nowhere"
+        code, said = self.install()
+        self.assertEqual(code, 0, said)
+        self.assertIn("통화할 때 브라우저가 열려요", said)
+
+        self.env["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"  # Few people have all of Xcode.
         code, said = self.install()
         self.assertEqual(code, 0, said)
         app = os.path.join(os.path.dirname(self.helper), "Callbar.app")

@@ -22,6 +22,7 @@ _MAX_BODY = 256 * 1024
 _LOOK_S = 20.0
 _CALL_WAIT_S = 6.0
 _APP_WAIT_S = 12.0
+_BEAT_S = 5.0
 
 
 class Page:
@@ -263,11 +264,12 @@ class Handler(BaseHTTPRequestHandler):
         try:
             while True:
                 try:
-                    order = tab.get(timeout=5)
+                    order = tab.get(timeout=_BEAT_S)
                 except queue.Empty:
                     self.wfile.write(b": still here\n\n")
                     self.wfile.flush()
-                    self.server.seen = time.monotonic()
+                    if not in_app:  # An open tab is wanted. The app nobody sees ends with an idle helper.
+                        self.server.seen = time.monotonic()
                     continue
                 if order is None:
                     return

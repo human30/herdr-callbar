@@ -1,18 +1,20 @@
 // The page: a conversation to read, the question it waits on, and the box to write in.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base";
-import { appHome, checking, exec, nextCommand, panes, pickFiles, run, settings, window } from "herdr";
+import { appHome, checking, exec, nextCommand, panes, pickFiles, run, setShared, settings, shared, window } from "herdr";
 import { Blocks } from "./blocks.js";
 import { planOf } from "./changes.js";
 import { Chat } from "./chat.js";
-import { colors, icon, mono, PAGE, pressable, programIcon, showing, spinner, target, terminalOf, veil } from "./look.js";
+import { colors, icon, mono, pressable, programIcon, showing, spinner, target, terminalOf, veil } from "./look.js";
 import { columns } from "./text.js";
 import { say, spent, subject } from "./words.js";
+
+const MARGIN = 24; // Beside the page, which takes all the room there is.
 
 export class Page {
   constructor(cx) {
     this.chats = new Map();
-    this.width = PAGE;
+    this.width = 760; // Until the first drawing tells.
     this.room = { width: 900, height: 600 }; // How large a picture may open.
     this.scroll = ScrollHandle.new();
     this.follow = true; // Stay at the end while it grows.
@@ -99,9 +101,11 @@ export class Page {
     if (this.seen() && target() !== (chat?.address ?? null)) cx.spawn(async (cx) => { await cx.sleep(1); this.tick(cx); });
     return v_flex().id("page").size_full().min_h(0).bg(t.background)
       .on_size_change((size, cx) => {
-        const width = Math.max(320, Math.min(PAGE, Math.floor(size.width / zoom()) - 56));
+        const width = Math.max(240, Math.floor(size.width / zoom()) - 2 * MARGIN);
         this.room = { width: Math.floor(size.width / zoom()), height: Math.floor(size.height / zoom()) };
         if (width !== this.width) { this.width = width; cx.notify(); }
+        const narrow = width < 540; // The call floats over the page and can't measure it.
+        if (narrow !== Boolean(shared("quiet.narrow"))) setShared("quiet.narrow", narrow);
       })
       .on_drop((event, cx) => this.attach(event.paths, cx))
       .child(!chat ? this.nothing(t, say("hello"), say("helloHint"))
@@ -263,7 +267,7 @@ export class Page {
 
 const zoom = () => Number(settings().zoom) || 1;
 
-/** `claude-opus-5-5-20261101` as people say it: Opus 5.5. */
+/** `claude-opus-4-5-20251101` as people say it: Opus 4.5. */
 function modelName(model) {
   if (!model) return "";
   const claude = /^claude-(?:(\d+)(?:-(\d+))?-)?([a-z]+)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{8})?(?:\[.*\])?$/.exec(model);

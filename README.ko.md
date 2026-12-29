@@ -1,0 +1,196 @@
+# herdr-callbar
+
+[English](README.md) · **한국어**
+
+[herdr-app](https://github.com/herdrdev/herdr-app)을 데스크탑 채팅 앱처럼 쓰게 해 줘요. 세 가지가 한 세트예요.
+
+- **화면 `quiet`**: 에이전트의 터미널을 읽기 좋은 대화로 보여 줘요. 표, 그림, 색 입힌 코드, 바뀐 파일, 허락 카드가 제대로 나와요.
+- **통화**: 돌고 있는 코딩 에이전트와 **말로** 대화해요. 목소리는 ChatGPT 구독의 라이브 음성이 맡고, 이미 로그인해 둔 공식 Codex 프로그램을 거쳐요.
+- **테마**: 어두운 `quiet-night`와 밝은 `quiet-day`.
+
+Claude Code, Codex, Antigravity가 이 컴퓨터에 있든 herdr에 연결된 원격 기기에 있든 똑같이 써요. 통화는 herdr에 상태를 알리는 다른 에이전트와도 돼요.
+
+> 개인이 만든 비공식 프로젝트이고, 아직 실험 단계예요. Herdr, OpenAI, Anthropic, Google이 만들거나 보증하거나 후원하지 않았어요. ChatGPT와 Codex는 OpenAI, Claude는 Anthropic, Antigravity는 Google의 상표이고, 무엇과 함께 쓰는지 설명하려고만 적었어요.
+
+![어두운 화면: 표가 들어 있는 대화](docs/quiet-dark-ko.png)
+
+| 밝은 화면에서 통화하면서 | 원격 기기의 에이전트가 허락을 물을 때 |
+|---|---|
+| ![밝은 화면: 코드와 그림, 위쪽의 통화 막대](docs/quiet-light-ko.png) | ![허락 카드와 할 일](docs/quiet-ask-ko.png) |
+
+지어낸 대화를 진짜 herdr-app(리눅스)에 넣고 찍은 화면이에요. Mac에서는 글꼴이 조금 달라 보여요. 에이전트 이름 옆의 작은 그림은 herdr이 그린 것이고, 이 저장소에 로고 파일은 없어요.
+
+## 준비물
+
+- herdr-app과 herdr-core (herdr-core 0.1.23의 명령에 맞춰 만들었어요)
+- 통화에만: Codex. `npm install -g @openai/codex`로 설치하고, `codex login`에서 **ChatGPT로** 로그인 (0.180.0에서 시험했어요)
+- Python 3.9 이상. 다른 패키지는 필요 없어요.
+- macOS나 Linux. 소리는 브라우저 탭이 맡아요.
+
+화면만 쓸 거면 Codex가 없어도 돼요.
+
+원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요.
+
+## 설치
+
+```sh
+git clone https://github.com/human30/herdr-callbar ~/herdr-callbar
+~/herdr-callbar/install
+```
+
+herdr-app을 한 번이라도 연 뒤에 실행해야 해요. 끝나면 통화에 빠진 게 있는지 알려 줘요. 나중에 다시 확인하려면 이렇게 해요. 구독 한도는 쓰지 않아요.
+
+```sh
+python3 ~/.local/share/herdr-callbar/callbar.py check
+```
+
+업데이트:
+
+```sh
+git -C ~/herdr-callbar pull
+~/herdr-callbar/install
+```
+
+지우기 (설정은 `~/.config/herdr-callbar`에 남아요). `quiet` 화면을 쓰고 있었다면 먼저 `원래 화면`으로 돌아가세요.
+
+```sh
+~/herdr-callbar/install --remove
+```
+
+설치는 파일을 복사할 뿐 herdr의 설정은 바꾸지 않아요.
+들어가는 곳은 `~/.config/herdr-app`의 `mods/callbar`, `mods/quiet`, `layouts`, `themes`와 `~/.local/share/herdr-callbar`예요. 여기 파일을 직접 고쳤다면 업데이트할 때 새 파일로 덮어써요. 고친 화면을 지키려면 다른 이름으로 복사해 두세요.
+
+## 화면
+
+Mac에서는 위쪽 메뉴의 **View > Layout**에서 `quiet`를 골라요. 어디서나 되는 방법은 명령 팔레트(Mac은 Cmd+Shift+P, 리눅스는 Ctrl+Shift+P)에서 `Layout: Quiet`를 고르거나, herdr이 열린 채로 터미널에 이렇게 쓰는 거예요. 테마도 같이 바뀌어요.
+
+```sh
+herdr-app do layout.switch --name quiet
+```
+
+돌아갈 때는 왼쪽 아래 `원래 화면`을 누르거나, 같은 곳에서 `main`을 골라요.
+
+| 자리 | 하는 일 |
+|---|---|
+| 왼쪽 | 프로젝트마다 대화를 모아 보여 줘요. 일하는 중, 답을 기다림, 끝남이 보이고 원격이면 기기 이름이 붙어요 |
+| 가운데 | 대화예요. 창 너비를 다 써요. 도구를 쓴 내역은 한 줄로 접혀 있고 누르면 명령, 결과, 바뀐 줄이 나와요. 그림을 누르면 커져요 |
+| 허락 카드 | 에이전트의 화면에 있는 선택지 그대로예요. 누르는 사이 질문이 바뀌었으면 보내지 않고 새 질문을 보여 줘요 |
+| 입력창 | Enter로 보내고 Shift+Enter로 줄을 바꿔요. 파일은 `+`나 끌어 놓기로, 그림은 붙여넣기로 붙여요. 전화 버튼은 통화예요 |
+| 오른쪽 위 | `터미널`을 누르면 살아 있는 터미널이 나와요. 그 옆 단추는 herdr의 변경 내용과 파일이에요 |
+
+대화는 에이전트가 스스로 남기는 기록을 읽어서 그려요. 읽기만 하고 고치지 않아요. 원격이면 herdr의 연결로 그 기기에서 읽어 오고, 다른 곳으로는 보내지 않아요.
+대화에 나온 그림은 herdr이 그릴 수 있게 `~/.config/herdr-app/data/quiet`에 복사했다가 일주일 뒤에 지워요.
+
+## 통화하기
+
+1. `quiet` 화면에서 입력창의 전화 버튼을 눌러요. 통화하는 동안 위쪽에 막대가 떠요. 처음에는 브라우저 탭이 열리고 마이크를 써도 되는지 물어요. 허용하고 그 탭은 열어 두세요.
+2. 그냥 말해요. 말이 끝나고 1.4초쯤 조용하면 지금 보고 있는 에이전트에게 전해요.
+3. 에이전트가 일을 마치면 결과를 소리로 알려 줘요.
+
+| 이렇게 하면 | 이렇게 돼요 |
+|---|---|
+| 다른 에이전트를 클릭 | 그 에이전트와 이야기해요 |
+| "코덱스한테 테스트 돌려 달라고 해 줘" | 이름을 부른 에이전트에게 전해요 |
+| "멈춰" | 하던 일을 멈춰요 |
+| "허락", "거절", "2번" | 에이전트가 물은 것에 답해요 |
+| "통화 끝" 또는 전화 버튼 | 통화를 끝내요. 에이전트는 하던 일을 계속해요 |
+
+herdr의 원래 화면에는 통화 막대가 저절로 나오지 않아요(0.1.21 기준). 직접 만든 레이아웃에서 쓰려면 그 `layouts/*.json`에 막대 자리를 넣어요. 이 막대에는 에이전트를 고르는 단추도 있어요.
+
+```json
+{ "id": "callbar", "type": "block", "size": { "px": 52 }, "content": { "mod": "callbar" } }
+```
+
+단축키를 쓰려면 `~/.config/herdr-app/keys.json`에 직접 넣어요.
+
+```json
+{ "global": { "ctrl-shift-space": "callbar.toggle", "ctrl-shift-m": "callbar.mute" } }
+```
+
+### 지키는 것
+
+- **허락은 내 말로만.** 에이전트가 허락을 물으면 읽어 주고 기다려요. 목소리가 대신 정하지 않고, 못 알아들으면 다시 물어요. 그사이 질문이 바뀌면 답을 보내지 않고 새 질문을 읽어 줘요.
+- **끝났다는 말은 herdr이 확인했을 때만.** 목소리가 스스로 짐작해서 "다 했어요"라고 하지 않아요.
+- **내가 한 말 그대로.** 목소리가 고쳐 쓴 문장이 아니라 내 말을 전해요. "그거"처럼 뜻이 화면 밖에 있을 때만 목소리가 이해한 뜻을 덧붙여요.
+- **끊기면 다시 걸어요.** 3분 안에 세 번까지 다시 잇고, 하던 이야기를 이어 가요.
+
+## 테마
+
+`quiet` 화면은 테마를 알아서 골라요. 다른 화면에서 쓰려면 herdr의 설정 화면에서 `quiet-night`와 `quiet-day`를 한 번씩 고르거나, herdr이 열린 채로 터미널에 이렇게 써요.
+어두운 테마와 밝은 테마가 따로 저장돼서, 컴퓨터의 모드에 따라 바뀌어요.
+
+```sh
+herdr-app do app.theme --name quiet-night
+herdr-app do app.theme --name quiet-day
+```
+
+일하는 중은 파랑, 대답을 기다림은 노랑, 끝남은 초록, 문제는 빨강이에요. 색을 구분하기 어려운 눈에도 갈리도록 골랐고, 막대에는 늘 글자가 함께 나와요.
+
+## 돈과 한도
+
+- ChatGPT 구독 한도를 써요. OpenAI 문서 기준으로 1분에 0.05달러어치쯤이에요(2026년 12월). 직접 만든 레이아웃에 놓은 막대에는 남은 한도도 나와요.
+- Codex가 API 키로 로그인돼 있거나 한도를 다 쓰면 통화를 시작하지 않아요. 추가 크레딧도 쓰지 않아요. 쓰게 하려면 `allow_credits`를 켜야 해요.
+- 5분 동안 조용하면 끊어요(에이전트가 일하는 중이면 20분). 한 통화는 길어야 60분이에요.
+- 에이전트가 쓰는 비용은 평소와 같아요.
+
+## 무엇이 어디로 가나요
+
+- 목소리, 내가 한 말, 에이전트의 답과 질문이 OpenAI로 가요. 답에 비밀이 있으면 그것도 가요. 비밀번호처럼 보이는 것을 골라내지는 않아요.
+- 도우미는 이 컴퓨터 안에서만 열려 있고(`127.0.0.1:47615`), 주소에 든 비밀 값을 모르면 못 들어와요.
+- 통화 내용은 파일로 남기지 않아요. 에이전트에게 전한 말은 그 에이전트의 기록에 남아요.
+
+## 설정
+
+`~/.config/herdr-callbar/config.json`을 만들면 돼요. 모두 안 써도 되는 값이에요. 바꾼 뒤에는 `install`을 다시 실행하세요.
+
+| 이름 | 뜻 | 처음 값 |
+|---|---|---|
+| `language` | `ko` 또는 `en` | 컴퓨터 언어 |
+| `browser` | 소리를 맡을 브라우저, 예: `Google Chrome` | 기본 브라우저 |
+| `instructions` | 목소리에게 하는 부탁, 예: `"더 천천히 말해 줘"` | 없음 |
+| `tell_agent` | 통화의 첫 요청에 "말로 한 요청"이라는 메모를 붙일지 | `true` |
+| `idle_minutes`, `max_minutes` | 조용할 때 끊는 시간, 가장 긴 통화 | `5`, `60` |
+| `allow_credits` | 구독 한도를 넘으면 산 크레딧을 쓸지 | `false` |
+| `codex`, `hc` | 프로그램이 있는 곳 | 알아서 찾기 |
+| `port` | 도우미의 포트 | `47615` |
+| `engine` | 음성 엔진 | `chatgpt` |
+
+## 알아 둘 것
+
+- Codex의 실시간 음성은 아직 **실험 기능**이에요. Codex를 올린 뒤 갑자기 안 되면 이것부터 의심하세요.
+- 화면은 진짜 herdr-app 0.1.21(리눅스)에서, 통화는 가짜 ChatGPT와 흉내 낸 herdr로 시험했어요. 진짜 에이전트의 기록, 진짜 구독, 진짜 원격 기기, Mac에서는 아직 해 보지 않았어요.
+- 화면이 읽을 줄 아는 기록은 Claude Code, Codex, Antigravity 셋이에요. 다른 에이전트는 터미널로 보여 줘요. 이 셋도 기록의 모양이 바뀌면 대화가 안 보일 수 있고, 그때도 터미널은 그대로예요.
+- 긴 대화는 끝에서 3MB만 읽어요. 코드 블록은 끌어서 고르지 못하고 `복사` 단추로 복사해요.
+- 여러 개를 고르거나 글을 써넣는 질문은 말로 답하지 못해요. 화면에서 직접 골라 주세요.
+- herdr에 상태를 알리지 않는 에이전트에게는 말을 전할 수 있지만, 언제 끝났는지 알 수 없어요.
+- 소리를 맡은 브라우저 탭을 닫으면 통화도 끊겨요.
+
+안 될 때는 `~/.config/herdr-callbar/helper.log`를 보세요. 막대나 화면이 안 보이면 `herdr-app check ~/.config/herdr-app/mods/callbar`(화면은 `mods/quiet`)가 이유를 알려 줘요.
+
+## 만든 방식
+
+```
+마이크, 스피커 ── 브라우저 탭 ═(WebRTC)═ ChatGPT 라이브
+                     │                      ║
+herdr 막대 ───── 도우미(Python) ───── codex app-server
+                     │
+                    hc ───── t7 (이 컴퓨터), vps/t7 (원격)
+```
+
+라이브 음성은 요청을 도우미에게 넘기기만 하고, 넘겨받은 요청에 답하려는 Codex 자신의 차례는 바로 멈춰요. 그래서 일은 늘 고른 에이전트가 해요.
+
+음성 엔진은 바꿔 끼울 수 있어요. [`helper/callbar/engines`](helper/callbar/engines/__init__.py)에 적힌 일곱 가지만 할 줄 알면 돼요. Muse나 Gemini 라이브도 여기에 맞아요. 아직 들어 있는 건 `chatgpt` 하나예요.
+
+시험:
+
+```sh
+npm install -g @openai/codex@0.180.0
+python3 -m unittest discover -s tests
+tests/stage/open "$(command -v herdr-app)" /tmp/stage dark ask ko  # 지어낸 대화로 화면을 띄워 봐요. 내 설정은 안 건드려요
+```
+
+에이전트의 기록을 찾고 읽는 방법은 [herdr-chat](https://github.com/naruse/herdr-chat)과 [herdr-chat-plus](https://github.com/AIPIXZ/herdr-chat-plus)(MIT)에서 왔어요. 기록을 푸는 코드 한 파일은 조금 고쳐 [`mods/quiet/from-herdr-chat`](mods/quiet/from-herdr-chat)에 라이선스와 함께 두었어요. 화면과 아이콘은 새로 만들었고, 글꼴이나 다른 회사의 로고 파일은 넣지 않았어요.
+
+Codex를 다루는 코드는 [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp)에서 가져왔어요. 말이 끝났는지 기다리는 시간처럼 통화를 다듬는 방법은 [Hermes Agent](https://github.com/NousResearch/hermes-agent)(MIT)를 읽고 배웠고, 코드는 가져오지 않았어요.
+
+[MIT 라이선스](LICENSE)예요.

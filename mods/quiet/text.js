@@ -13,7 +13,7 @@ export function columns(text) {
 /** About how many px a line of the page's own font takes. */
 export function extent(line, size) {
   let px = 0;
-  for (const letter of line) px += size * (columns(letter) > 1 ? 0.935 : /[A-Z@%&mwMW]/.test(letter) ? 0.72 : /[\s.,:;'|!ijlI()[\]]/.test(letter) ? 0.32 : 0.57);
+  for (const letter of line) px += size * (columns(letter) > 1 ? 0.935 : /[A-Z@%&mwMW]/.test(letter) ? 0.72 : /[\s.,:;'|!ijlI()[\]]/.test(letter) ? 0.32 : /\d/.test(letter) ? 0.63 : 0.57);
   return px;
 }
 
@@ -98,27 +98,31 @@ export function split(markdown) {
   return parts;
 }
 
-/** Column widths in px for a table on a page this wide: as wide as the words need, stretched to the
- * page when they come close to it, and sideways to scroll when they are wider. */
-export function measure({ head, rows }, page, letter = 7.4) {
+/** Column widths in px for a table on a page this wide. It always takes the whole page: each column
+ * gets some air, and what is left goes to the widest column of words, so that numbers stay close to
+ * what they belong to. Where the words need more than the page, it scrolls sideways. */
+export function measure({ head, rows, align = [] }, page, size = 13.8) {
   const plain = (cell) => cell.replace(/[*`_~]|\[([^\]]*)\]\([^)]*\)/g, "$1");
-  const longest = (text) => Math.max(...text.split(/<br\s*\/?>/i).map((line) => columns(plain(line))));
-  const wants = head.map((h, n) => Math.min(340, Math.max(56,
-    26 + letter * Math.max(longest(h) * 1.06, ...rows.slice(0, 200).map((r) => longest(r[n]))))));
-  let total = wants.reduce((a, b) => a + b, 0);
+  const longest = (text) => Math.max(...text.split(/<br\s*\/?>/i).map((line) => extent(plain(line), size)));
+  const wants = head.map((h, n) => Math.min(Math.max(340, page * 0.5), Math.max(56,
+    30 + 1.03 * Math.max(longest(h), ...rows.slice(0, 200).map((r) => longest(r[n]))))));
+  const sum = (widths) => widths.reduce((a, b) => a + b, 0);
+  let total = sum(wants);
+  const full = [...wants];
   if (total > page) {
     // Take the room from the widest columns first: their text can wrap.
-    for (let turn = 0; turn < 60 && total > page; turn++) {
+    for (let turn = 0; turn < 400 && total > page; turn++) {
       const widest = Math.max(...wants);
       if (widest <= 130) break;
       wants.forEach((w, n) => { if (w > widest - 8) wants[n] = Math.max(130, w - 8); });
-      total = wants.reduce((a, b) => a + b, 0);
+      total = sum(wants);
     }
-  } else if (total > page * 0.55) {
-    wants.forEach((w, n) => { wants[n] = (w * page) / total; });
-    const widths = wants.map(Math.floor);
-    widths[widths.length - 1] += Math.floor(page) - widths.reduce((a, b) => a + b, 0);
-    return widths;
+    // It scrolls anyway, so the words get room again instead of making every row tall.
+    if (total > page) return full.map((w) => Math.floor(Math.min(w, Math.max(320, page * 0.4))));
   }
-  return wants.map(Math.floor);
+  const widths = wants.map((w) => Math.floor(w * Math.min(1.5, page / total)));
+  const words = widths.map((w, n) => (align[n] === "right" ? 0 : w));
+  const widest = Math.max(...words);
+  widths[widest ? words.lastIndexOf(widest) : widths.length - 1] += Math.floor(page) - sum(widths);
+  return widths;
 }

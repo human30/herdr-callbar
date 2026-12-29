@@ -18,6 +18,9 @@ export class Blocks {
   /** @param {{ chat: any, t: any, width: number, room: { width: number, height: number }, cwd: string }} about */
   constructor({ chat, t, width, room, cwd }) { this.chat = chat; this.t = t; this.width = width; this.room = room; this.cwd = cwd; }
 
+  /** A picture leaves some of the page around it in sight. */
+  get tallest() { return Math.max(200, Math.min(560, Math.round(this.room.height * 0.7))); }
+
   id(...parts) { return [this.chat.address, ...parts].join(":"); }
   opened(key) { return this.chat.open.has(key); }
   turn(key) { return (_e, cx) => { if (!this.chat.open.delete(key)) this.chat.open.add(key); cx.notify(); }; }
@@ -95,7 +98,7 @@ export class Blocks {
     return v_flex().w_full().gap(14).children(block.parts.map((part, n) => {
       const id = this.id(block.key, n);
       if (part.table) return this.table(id, part.table);
-      if (part.picture) return this.picture(id, (part.asPicture ??= { path: part.picture }), cx, this.width, 420, part.alt);
+      if (part.picture) return this.picture(id, (part.asPicture ??= { path: part.picture }), cx, this.width, this.tallest, part.alt);
       if (part.code !== undefined) return this.code(id, part.code, part.lang);
       return this.prose(id, part.prose);
     }));
@@ -111,7 +114,7 @@ export class Blocks {
       const body = text.replace(/<br\s*\/?>/gi, "\n");
       const plain = !/[*`_~[<\\&]|https?:/.test(body);
       return div().w(widths[at]).flex_none().px(13).py(head ? 9 : 10)
-        .when(table.align[at] === "right", (el) => el.text_right()).when(table.align[at] === "center", (el) => el.text_center())
+        .when(table.align[at] === "right", (el) => el.text_right().when(!head, (el) => el.whitespace_nowrap())).when(table.align[at] === "center", (el) => el.text_center())
         .text_size(head ? 12.5 : 13.8).line_height("21px").text_color(head ? t.muted : t.foreground).when(head, (el) => el.font_medium())
         .child(plain ? body || " " : this.cell(`${id}-${row}-${at}`, body, table.align[at], head, widths[at] - 26));
     };
@@ -174,14 +177,14 @@ export class Blocks {
       .child(div().text_size(11.5).text_color(t.muted).child(say(done ? "copied" : "copy")));
   }
 
-  picture(id, picture, cx, most = this.width, tallest = 420, alt = "") {
+  picture(id, picture, cx, most = this.width, tallest = this.tallest, alt = "") {
     const { t } = this;
     const found = look(picture, this.chat.on, this.cwd, id, cx);
     if (typeof found === "string") {
       return h_flex().w(Math.min(most, 220)).h(120).items_center().justify_center().rounded(12).bg(t.surface)
         .child(found === "coming" ? spinner(18, t.dim) : div().px(12).text_size(12).text_color(t.dim).child(alt || say("image")));
     }
-    const [width, height] = fit(found, Math.min(most, 620), tallest);
+    const [width, height] = fit(found, most - 2, tallest);
     return v_flex().gap(7)
       .child(div().id(id).w(width + 2).h(height + 2).flex_none().rounded(12).border(1).border_color(t.border).overflow_hidden().cursor_pointer()
         .on_click(() => {

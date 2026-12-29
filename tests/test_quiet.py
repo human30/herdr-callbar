@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -44,6 +45,23 @@ class Page(unittest.TestCase):
         done = subprocess.run(["node", "--test", "--test-reporter=spec", os.path.join(HERE, "page.mjs")],
                               env={**os.environ, "STAGE": stage}, capture_output=True, timeout=120)  # fmt: skip
         self.assertEqual(done.returncode, 0, done.stdout.decode()[-6000:] + done.stderr.decode()[-2000:])
+
+
+class Stage(unittest.TestCase):
+    def test_it_speaks_english_too(self):
+        stage = tempfile.mkdtemp(prefix="quiet-stage-")
+        self.addCleanup(shutil.rmtree, stage, True)
+        subprocess.run([sys.executable, os.path.join(HERE, "stage", "set.py"), stage, "busy", "en"], check=True)
+        texts = [os.path.join(folder, name) for folder, _inner, names in os.walk(stage) for name in names if "json" in name]
+        self.assertGreater(len(texts), 5)
+        for path in texts:
+            with open(path, encoding="utf-8") as handle:
+                text = handle.read()
+            self.assertEqual(re.findall("[가-힣]+", text), [], path)
+            if path.endswith("world.json"):
+                for one in json.loads(text)["terminals"]:
+                    if one["argv"][0] in ("codex", "agy"):
+                        os.kill(one["pid"], signal.SIGKILL)
 
 
 class Layout(unittest.TestCase):

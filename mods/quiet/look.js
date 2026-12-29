@@ -9,7 +9,6 @@ export const icon = (name, size, color) => svg(`mods/quiet/icons/${name}.svg`).s
 /** @type {(color: string, share: number) => `#${string}`} */
 export const veil = (color, share) => /** @type {any} */ (color.slice(0, 7) + Math.round(share * 255).toString(16).padStart(2, "0"));
 export const mono = () => String(settings().font_family ?? settings().font ?? "JetBrains Mono");
-export const PAGE = 760; // How wide the page's text gets.
 
 export const statusColor = (t, status) => ({ working: t.working, blocked: t.blocked, done: t.done }[status] ?? t.idle);
 

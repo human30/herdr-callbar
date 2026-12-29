@@ -250,7 +250,7 @@ export default class Callbar extends View {
     const { status, message, muted } = this.state;
     if (!this.live() && !message) return div();
     const name = this.target()?.name ?? "";
-    return h_flex().id("callbar").w(500).h(50).px(9).gap(11).items_center()
+    return h_flex().id("callbar").w(shared("quiet.narrow") ? 340 : 500).h(50).px(9).gap(11).items_center()
       .child(this.live() ? this.button("call", t, "hang-up", { bg: t.ansi1, ink: t.chrome }, (cx) => this.toggle(cx))
         : this.button("call", t, "phone", { bg: t.accent, ink: t.accent_foreground }, (cx) => this.toggle(cx)))
       .child(this.middle(t, name))

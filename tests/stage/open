@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
 # Opens herdr-app with the quiet layout on the made-up stage, and nothing of yours: its own home, its
-# own core, its own agents. Usage: open <herdr-app> <folder> [dark|light] [busy|ask]
+# own core, its own agents. Usage: open <herdr-app> <folder> [dark|light] [busy|ask] [ko|en]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); app=$1; root=$2
-python3 "$here/set.py" "$root" "${4:-ask}"
-export STAGE=$root HOME=$root/home HERDR_APP_HOME=$root/app HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1 DO_NOT_TRACK=1
+python3 "$here/set.py" "$root" "${4:-ask}" "${5:-ko}"
+export STAGE=$root STAGE_IN=${5:-ko} HOME=$root/home HERDR_APP_HOME=$root/app HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1 DO_NOT_TRACK=1
 export PATH=$here:$PATH HERDR_CORE_DIRS=$here XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/state
 mkdir -p "$root/app/mods" "$root/app/themes" "$root/app/layouts" "$HOME/.local/share/herdr-callbar"
-cp "$here/callbar.py" "$HOME/.local/share/herdr-callbar/"
+cp "$here/callbar.py" "$here/english.py" "$HOME/.local/share/herdr-callbar/"
 cp -R "$here"/../../mods/. "$root/app/mods/"
+sed -i.old "s/const lang = \"ko\"/const lang = \"${5:-ko}\"/" "$root"/app/mods/{callbar,quiet}/lang.js
 cp "$here"/../../themes/*.json "$root/app/themes/"
 cp "$here"/../../layouts/*.json "$root/app/layouts/"
 [ -f "$root/app/shared.json" ] || echo '{"frame.welcomed":"stage","layout":"quiet"}' > "$root/app/shared.json"

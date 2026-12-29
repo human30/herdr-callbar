@@ -1,0 +1,14 @@
+name: Try the Mac app
+on:
+  push:
+    branches: [no-window-try]
+permissions:
+  contents: read
+jobs:
+  try:
+    runs-on: macos-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v5
+      - run: sw_vers; csrutil status; xcode-select -p; system_profiler SPAudioDataType | head -40
+      - run: python3 tests/try_mac.py

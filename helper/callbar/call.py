@@ -253,10 +253,12 @@ class Call:
         self._quietly(self.engine.hang_up)
         self._touch()
 
-    def mute(self, on: bool) -> None:
+    def mute(self) -> None:
+        """Off, or on again. The bar may be a moment behind, so it doesn't say which."""
+
         def change() -> None:
-            self.muted = on
-            self.page.mute(on)
+            self.muted = not self.muted
+            self.page.mute(self.muted)
             self._touch()
 
         self.post(change)
@@ -499,15 +501,15 @@ class Call:
 
     # -- following an agent --
 
-    def _follow(self, job: Job) -> None:
+    def _follow(self, job: Job, asked: str = "") -> None:
+        """``asked`` is the mark of a question that the user knows about already."""
         job.watch += 1
-        watch = job.watch
-        threading.Thread(target=self._watch, args=(job, watch), daemon=True).start()
+        threading.Thread(target=self._watch, args=(job, job.watch, asked), daemon=True).start()
 
-    def _watch(self, job: Job, watch: int) -> None:
+    def _watch(self, job: Job, watch: int, asked: str) -> None:
         """Runs beside the call until the agent itself says that it stopped."""
         address, turn = job.address, job.turn
-        failures, waited, asked = 0, 0.0, ""
+        failures, waited = 0, 0
         while job.watch == watch and self.jobs.get(address) is job:
             try:
                 now = self.herdr.get(address)
@@ -691,6 +693,7 @@ class Call:
         question, address = job.question, job.address
         assert question is not None
         job.question = None
+        job.watch += 1  # A quick agent could be done, and the job closed, before the answer is.
         if self._asking == address:
             self._asking = ""
         self._touch()
@@ -736,12 +739,14 @@ class Call:
     def _changed(self, job: Job, question: Question) -> None:
         if self.jobs.get(job.address) is job:
             self._hear("say", self.words["changed"])
+            self._follow(job, question.mark)
             self._question(job, job.watch, question)
 
     def _stuck(self, job: Job, question: Question) -> None:
         if self.jobs.get(job.address) is job:
             job.question = question
             self._hear("say", self.words["on_screen"])
+            self._follow(job, question.mark)
             self._touch()
 
     # -- telling the voice --

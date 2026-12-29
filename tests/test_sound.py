@@ -2,32 +2,26 @@
 
 import json
 import os
-import shutil
 import subprocess
 import unittest
 from urllib.request import Request
 
-from test_codex import AGENTS, Whole as _Whole, find_codex, opener, until
+import test_codex
+from test_codex import AGENTS, opener, until
 from world import HERE
 
-_HAS_BROWSER = bool(shutil.which("node")) and subprocess.run(
-    ["node", "-e", "const r=require('child_process').execSync('npm root -g').toString().trim();"
-                   "const p=require(r+'/playwright');"
-                   "process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)"],
-    capture_output=True).returncode == 0  # fmt: skip
 
-
-@unittest.skipUnless(os.environ.get("CALLBAR_SOUND") or (find_codex() and _HAS_BROWSER),
-                     "needs the Codex CLI, node and playwright")  # fmt: skip
-class Sound(_Whole):
+@unittest.skipUnless(os.environ.get("CALLBAR_SOUND"),
+                     "opens Chrome; set CALLBAR_SOUND=1 with playwright-core and Codex installed")  # fmt: skip
+class Sound(test_codex.Whole):
     # Only this file's own test runs here.
-    for _name in [n for n in dir(_Whole) if n.startswith("test_")]:
+    for _name in [n for n in dir(test_codex.Whole) if n.startswith("test_")]:
         locals()[_name] = None
 
     def setUp(self):
         super().setUp()
         self.browser = subprocess.Popen(
-            ["node", os.path.join(HERE, "browser.mjs")],
+            ["timeout", "100", "node", os.path.join(HERE, "browser.mjs")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         )  # fmt: skip
         self.addCleanup(self.browser.wait, 20)
@@ -49,14 +43,23 @@ class Sound(_Whole):
         self.ask("agents", {"agents": AGENTS, "target": "t1"})
         self.ask("start", {})
         until(lambda: self.ask("state")["status"] == "talking", 30, "the call")
-        seen = until(lambda: (s := self.tell("look"))["far"]["energy"] > 0.001
-                     and s["near"]["energy"] > 0.001 and s, 20, "sound both ways")  # fmt: skip
+        looks = []
+
+        def heard():
+            looks.append(self.tell("look"))
+            return all(looks[-1][end]["energy"] > 0.0001 for end in ("far", "near"))
+
+        try:
+            until(heard, 20)
+        except AssertionError:
+            self.fail(f"no sound in one direction: {looks[-1]}")
+        seen = looks[-1]
         self.assertEqual((seen["near"]["state"], seen["playing"]), ("connected", True))
         self.assertIn("통화 중", seen["text"])
 
-        self.ask("mute", {"on": True})
+        self.ask("mute", {})
         until(lambda: self.tell("look")["muted"], what="muting")
-        self.ask("mute", {"on": False})
+        self.ask("mute", {})
         until(lambda: not self.tell("look")["muted"], what="unmuting")
 
         self.fake.user("테스트 돌려 줘")

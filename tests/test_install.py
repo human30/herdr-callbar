@@ -29,7 +29,8 @@ class Install(unittest.TestCase):
         with socket.socket() as free:
             free.bind(("127.0.0.1", 0))
             self.port = free.getsockname()[1]
-        self.settings(port=self.port, codex="/nowhere/codex", hc=os.path.join(HERE, "fake_hc.py"))
+        self.settings(port=self.port, codex="/nowhere/codex", hc=os.path.join(HERE, "fake_hc.py"),
+                      language="ko")  # A Mac would go by its own language.
         self.addCleanup(self.run_helper, "stop")
 
     def settings(self, **values):
@@ -84,7 +85,7 @@ class Install(unittest.TestCase):
         whole = self.files()
 
         self.assertIn("(0 files written)", self.install()[1])
-        self.settings(port=self.port, language="en")
+        self.settings(port=self.port, codex="/nowhere/codex", language="en")
         self.assertIn("(1 files written)", self.install()[1])
         self.assertIn('const lang = "en"', self.bar("lang.js"))
         self.assertEqual(self.files(), whole)
@@ -115,8 +116,8 @@ class Install(unittest.TestCase):
         fake = FakeChatGPT()
         self.addCleanup(fake.close)
         self.env["CODEX_HOME"] = fake.codex_home(os.path.join(self.home, "codex"))
-        ready = {"port": self.port, "codex": find_codex(), "hc": os.path.join(HERE, "fake_hc.py")}
-        self.settings(**ready)
+        self.settings(port=self.port, codex=find_codex(), language="ko",
+                      hc=os.path.join(HERE, "fake_hc.py"))  # fmt: skip
         self.assertEqual(self.run_helper("check"),
                          (0, "필요한 게 다 있어요. ChatGPT 구독 한도는 60% 남았어요.\n"))  # fmt: skip
         self.env["CODEX_HOME"] = os.path.join(self.home, "codex-empty")

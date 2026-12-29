@@ -48,7 +48,7 @@ export default class Callbar extends View {
       for (;;) {
         const command = await nextCommand();
         if (command === "toggle") this.toggle(cx);
-        if (command === "mute") this.post(cx, "mute", { on: !this.state.muted });
+        if (command === "mute") this.post(cx, "mute");
       }
     });
     cx.timer.every(500, (cx) => {
@@ -240,7 +240,7 @@ export default class Callbar extends View {
         .child(v_flex().flex_none().items_end()
           .child(div().text_size(12).text_color(t.foreground).child(clock(Math.max(0, Math.floor((Date.now() - this.at) / 1000)))))
           .when(typeof left === "number", (el) => el.child(div().text_size(10.5).text_color(left <= 10 ? t.ansi1 : t.muted).child(say("left", left)))))
-        .child(this.button("mic", t, muted ? "mic-off" : "mic", plain, (cx) => this.post(cx, "mute", { on: !muted }))));
+        .child(this.button("mic", t, muted ? "mic-off" : "mic", plain, (cx) => this.post(cx, "mute"))));
   }
 
   picker(t) {

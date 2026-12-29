@@ -82,6 +82,9 @@ herdr-app do app.theme --name quiet-night
 herdr-app do app.theme --name quiet-day
 ```
 
+![두 테마에서 통화 막대가 보이는 모습](docs/themes.png)
+
+위 그림은 테마 파일의 색으로 그린 예시이고, 실제 herdr 화면을 찍은 게 아니에요.
 일하는 중은 파랑, 대답을 기다림은 노랑, 끝남은 초록, 문제는 빨강이에요. 색을 구분하기 어려운 눈에도 갈리도록 골랐고, 막대에는 늘 글자가 함께 나와요.
 
 ## 돈과 한도

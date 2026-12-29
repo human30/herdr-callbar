@@ -1,0 +1,174 @@
+"""``callbar.py start`` prints where the helper listens and starts it when needed; ``stop`` ends it."""
+
+from __future__ import annotations
+
+import json
+import os
+import secrets
+import subprocess
+import sys
+import time
+from typing import Any
+from urllib.request import ProxyHandler, build_opener
+
+from . import Problem, __version__, engines, strings
+from .call import Call
+from .codex import find_program
+from .herdr import Herdr
+from .server import Door, Page
+
+PORT = 47615  # Fixed, because the browser remembers the microphone's yes for this address.
+IDLE_S = 900.0
+
+
+def folder() -> str:
+    place = os.environ.get("CALLBAR_HOME") or os.path.expanduser("~/.config/herdr-callbar")
+    os.makedirs(place, mode=0o700, exist_ok=True)
+    return place
+
+
+def settings() -> dict[str, Any]:
+    try:
+        with open(os.path.join(folder(), "config.json"), encoding="utf-8") as handle:
+            found = json.load(handle)
+    except FileNotFoundError:
+        return {}
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"config.json can't be read: {exc}") from None
+    return found if isinstance(found, dict) else {}
+
+
+def empty() -> str:
+    """Codex works in here, away from the user's files."""
+    return os.path.join(folder(), "empty")
+
+
+def token() -> str:
+    place = os.path.join(folder(), "token")
+    try:
+        with open(place, encoding="utf-8") as handle:
+            known = handle.read().strip()
+        if len(known) >= 24:
+            return known
+    except FileNotFoundError:
+        pass
+    fresh = secrets.token_urlsafe(24)
+    handle_no = os.open(place, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(handle_no, "w", encoding="utf-8") as handle:
+        handle.write(fresh)
+    return fresh
+
+
+def ask(url: str, body: Any = None) -> Any:
+    data = None if body is None else json.dumps(body).encode()
+    with build_opener(ProxyHandler({})).open(url, data, timeout=3) as answer:
+        return json.load(answer)
+
+
+def address() -> str:
+    return f"http://127.0.0.1:{int(settings().get('port') or PORT)}/{token()}/"
+
+
+def stop() -> int:
+    url = address()
+    try:
+        ask(url + "quit", {})
+        for _ in range(50):
+            time.sleep(0.1)
+            ask(url + "hello")
+    except OSError:  # Nobody answers any more.
+        return 0
+    print("The helper is still running.", file=sys.stderr)
+    return 1
+
+
+def start() -> int:
+    url = address()
+    try:
+        if ask(url + "hello").get("version") == __version__:
+            print(json.dumps({"url": url}))
+            return 0
+        stop()  # An older helper from before an update.
+    except OSError:
+        pass
+    log = open(os.path.join(folder(), "helper.log"), "wb")
+    here = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    subprocess.Popen(
+        [sys.executable, "-B", os.path.join(here, "callbar.py"), "serve"],
+        stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True, cwd=folder(),
+    )  # fmt: skip
+    for _ in range(60):
+        time.sleep(0.1)
+        try:
+            ask(url + "hello")
+        except OSError:
+            continue
+        print(json.dumps({"url": url}))
+        return 0
+    with open(log.name, encoding="utf-8", errors="replace") as handle:
+        print(json.dumps({"error": handle.read()[-400:] or "The helper did not start."}))
+    return 1
+
+
+def check() -> int:
+    """Say what is still missing for a call. Nothing is spent."""
+    config = settings()
+    words = strings.words_for(strings.pick_language(str(config.get("language") or "")))
+    missing = []
+    try:
+        find_program("hc", str(config.get("hc") or ""))
+    except Problem as problem:
+        missing.append(problem)
+    left = None
+    try:
+        engine = engines.build(str(config.get("engine") or "chatgpt"), config, empty())
+        left = engine.check().get("left")
+        engine.close()
+    except Problem as problem:
+        missing.append(problem)
+    for problem in missing:
+        print(strings.explain(words, problem.code, problem.detail))
+    if not missing:
+        print(words["all_there"].format(left))
+    return 1 if missing else 0
+
+
+def serve() -> int:
+    config = settings()
+    door = Door(int(config.get("port") or PORT), token())
+    page = Page(door.url, folder(), str(config.get("browser") or ""))
+    try:
+        engine = engines.build(str(config.get("engine") or "chatgpt"), config, empty())
+    except Problem as problem:
+        print(problem, file=sys.stderr)
+        return 1
+    call = Call(engine, Herdr(str(config.get("hc") or "")), config, page)
+    door.serve(call, page)
+    try:
+        while not door.over.wait(1):
+            if not call.live and time.monotonic() - door.seen > IDLE_S:
+                break
+    except KeyboardInterrupt:
+        pass
+    call.stop()
+    time.sleep(0.5)  # The browser hangs up in this time.
+    door.leave()
+    engine.close()
+    return 0
+
+
+def main() -> int:
+    what = sys.argv[1] if len(sys.argv) > 1 else "start"
+    if what == "serve":
+        return serve()
+    if what == "start":
+        return start()
+    if what == "stop":
+        return stop()
+    if what == "check":
+        return check()
+    if what == "language":  # The installer asks, so that the bar and the voice agree.
+        print(strings.pick_language(str(settings().get("language") or "")))
+        return 0
+    print("usage: callbar.py start|stop|check|serve|language", file=sys.stderr)
+    return 2

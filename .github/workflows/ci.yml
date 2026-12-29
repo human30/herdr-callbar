@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch: # Also runs on a Mac, whose minutes cost ten times as much in a private repo.
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        where: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04 3.9", "ubuntu-latest 3.14", "macos-latest 3.14"]' || '["ubuntu-24.04 3.9", "ubuntu-latest 3.14"]') }}
+        include:
+          - { where: "ubuntu-24.04 3.9", os: ubuntu-24.04, python: "3.9" } # The version Apple ships.
+          - { where: "ubuntu-latest 3.14", os: ubuntu-latest, python: "3.14", whole: true }
+    runs-on: ${{ matrix.os || 'macos-latest' }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python || '3.14' }}
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Install the Codex client, which the tests connect to a made-up ChatGPT
+        run: npm install -g @openai/codex@0.180.0
+      - name: Install a browser for the test of the sound
+        if: matrix.whole
+        run: npm install -g playwright@1.63.0 && playwright install --with-deps chromium
+      - name: Check the bar against Herdr's own types
+        if: matrix.whole
+        run: |
+          mkdir .types
+          for name in herdr gpui-kit; do
+            curl -fsSL -o .types/$name.d.ts "https://raw.githubusercontent.com/herdrdev/herdr-app/$HERDR/api/released/$name.d.ts"
+          done
+          npx -y -p typescript@6.0.3 tsc -p tests/mod-types.json
+        env:
+          HERDR: 51704c84ae953579165ea68210111b4cdb20f0fd
+      - run: python -m unittest discover -s tests -v
+        env:
+          CALLBAR_SOUND: ${{ matrix.whole && 'must' || '' }}

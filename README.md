@@ -1,0 +1,149 @@
+# herdr-callbar
+
+[herdr-app](https://github.com/herdrdev/herdr-app) 안에서 돌고 있는 코딩 에이전트와 **말로** 대화해요.
+Claude Code, Codex, Antigravity처럼 herdr에 상태를 알리는 에이전트면 되고, 이 컴퓨터에 있든 herdr에 연결된 원격 기기에 있든 똑같이 써요.
+
+목소리는 ChatGPT 구독의 라이브 음성이 맡아요. 이미 로그인해 둔 공식 Codex 프로그램을 거쳐요.
+어두운 테마 `quiet-night`와 밝은 테마 `quiet-day`도 함께 들어 있어요.
+
+## 준비물
+
+- herdr-app과 herdr-core (herdr-core 0.1.23의 명령에 맞춰 만들었어요)
+- Codex: `npm install -g @openai/codex`로 설치하고, `codex login`에서 **ChatGPT로** 로그인 (0.180.0에서 시험했어요)
+- Python 3.9 이상. 다른 패키지는 필요 없어요.
+- macOS나 Linux. 소리는 브라우저 탭이 맡아요.
+
+원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요.
+
+## 설치
+
+```sh
+git clone https://github.com/human30/herdr-callbar ~/herdr-callbar
+~/herdr-callbar/install
+```
+
+끝나면 빠진 게 있는지 알려 줘요. 나중에 다시 확인하려면 이렇게 해요. 구독 한도는 쓰지 않아요.
+
+```sh
+python3 ~/.local/share/herdr-callbar/callbar.py check
+```
+
+업데이트:
+
+```sh
+git -C ~/herdr-callbar pull
+~/herdr-callbar/install
+```
+
+지우기 (설정은 `~/.config/herdr-callbar`에 남아요):
+
+```sh
+~/herdr-callbar/install --remove
+```
+
+설치는 파일을 복사할 뿐 herdr의 설정은 바꾸지 않아요.
+들어가는 곳은 `~/.config/herdr-app/mods/callbar`, `~/.config/herdr-app/themes`, `~/.local/share/herdr-callbar`예요.
+
+## 쓰는 법
+
+1. herdr 아래쪽 막대에서 전화 버튼을 눌러요. 처음에는 브라우저 탭이 열리고 마이크를 써도 되는지 물어요. 허용하고 그 탭은 열어 두세요.
+2. 그냥 말해요. 말이 끝나고 1.4초쯤 조용하면 지금 보고 있는 에이전트에게 전해요.
+3. 에이전트가 일을 마치면 결과를 소리로 알려 줘요.
+
+| 이렇게 하면 | 이렇게 돼요 |
+|---|---|
+| 다른 에이전트를 클릭 | 그 에이전트와 이야기해요 |
+| 막대의 에이전트 이름을 눌러 고르기 | 어디를 보고 있든 그 에이전트와 이야기해요 |
+| "코덱스한테 테스트 돌려 달라고 해 줘" | 이름을 부른 에이전트에게 전해요 |
+| "멈춰" | 하던 일을 멈춰요 |
+| "허락", "거절", "2번" | 에이전트가 물은 것에 답해요 |
+| "통화 끝" 또는 전화 버튼 | 통화를 끝내요. 에이전트는 하던 일을 계속해요 |
+
+단축키를 쓰려면 `~/.config/herdr-app/keys.json`에 직접 넣어요.
+
+```json
+{ "global": { "ctrl-shift-space": "callbar.toggle", "ctrl-shift-m": "callbar.mute" } }
+```
+
+### 지키는 것
+
+- **허락은 내 말로만.** 에이전트가 허락을 물으면 읽어 주고 기다려요. 목소리가 대신 정하지 않고, 못 알아들으면 다시 물어요. 그사이 질문이 바뀌면 답을 보내지 않고 새 질문을 읽어 줘요.
+- **끝났다는 말은 herdr이 확인했을 때만.** 목소리가 스스로 짐작해서 "다 했어요"라고 하지 않아요.
+- **내가 한 말 그대로.** 목소리가 고쳐 쓴 문장이 아니라 내 말을 전해요. "그거"처럼 뜻이 화면 밖에 있을 때만 목소리가 이해한 뜻을 덧붙여요.
+- **끊기면 다시 걸어요.** 3분 안에 세 번까지 다시 잇고, 하던 이야기를 이어 가요.
+
+## 테마
+
+herdr의 설정 화면에서 `quiet-night`와 `quiet-day`를 한 번씩 고르거나, herdr이 열린 채로 터미널에 이렇게 써요.
+어두운 테마와 밝은 테마가 따로 저장돼서, 컴퓨터의 모드에 따라 바뀌어요.
+
+```sh
+herdr-app do app.theme --name quiet-night
+herdr-app do app.theme --name quiet-day
+```
+
+일하는 중은 파랑, 대답을 기다림은 노랑, 끝남은 초록, 문제는 빨강이에요. 색을 구분하기 어려운 눈에도 갈리도록 골랐고, 막대에는 늘 글자가 함께 나와요.
+
+## 돈과 한도
+
+- ChatGPT 구독 한도를 써요. OpenAI 문서 기준으로 1분에 0.05달러어치쯤이에요(2026년 12월). 남은 한도가 막대에 나와요.
+- Codex가 API 키로 로그인돼 있거나 한도를 다 쓰면 통화를 시작하지 않아요. 추가 크레딧도 쓰지 않아요. 쓰게 하려면 `allow_credits`를 켜야 해요.
+- 5분 동안 조용하면 끊어요(에이전트가 일하는 중이면 20분). 한 통화는 길어야 60분이에요.
+- 에이전트가 쓰는 비용은 평소와 같아요.
+
+## 무엇이 어디로 가나요
+
+- 목소리, 내가 한 말, 에이전트의 답과 질문이 OpenAI로 가요. 답에 비밀이 있으면 그것도 가요. 비밀번호처럼 보이는 것을 골라내지는 않아요.
+- 도우미는 이 컴퓨터 안에서만 열려 있고(`127.0.0.1:47615`), 주소에 든 비밀 값을 모르면 못 들어와요.
+- 통화 내용은 파일로 남기지 않아요. 에이전트에게 전한 말은 그 에이전트의 기록에 남아요.
+
+## 설정
+
+`~/.config/herdr-callbar/config.json`을 만들면 돼요. 모두 안 써도 되는 값이에요. 바꾼 뒤에는 `install`을 다시 실행하세요.
+
+| 이름 | 뜻 | 처음 값 |
+|---|---|---|
+| `language` | `ko` 또는 `en` | 컴퓨터 언어 |
+| `browser` | 소리를 맡을 브라우저, 예: `Google Chrome` | 기본 브라우저 |
+| `instructions` | 목소리에게 하는 부탁, 예: `"더 천천히 말해 줘"` | 없음 |
+| `tell_agent` | 통화의 첫 요청에 "말로 한 요청"이라는 메모를 붙일지 | `true` |
+| `idle_minutes`, `max_minutes` | 조용할 때 끊는 시간, 가장 긴 통화 | `5`, `60` |
+| `allow_credits` | 구독 한도를 넘으면 산 크레딧을 쓸지 | `false` |
+| `codex`, `hc` | 프로그램이 있는 곳 | 알아서 찾기 |
+| `port` | 도우미의 포트 | `47615` |
+| `engine` | 음성 엔진 | `chatgpt` |
+
+## 알아 둘 것
+
+- Codex의 실시간 음성은 아직 **실험 기능**이에요. Codex를 올린 뒤 갑자기 안 되면 이것부터 의심하세요.
+- 가짜 ChatGPT와 흉내 낸 herdr로만 시험했어요. 진짜 구독, 진짜 herdr, 진짜 원격 기기로는 아직 해 보지 않았어요.
+- 여러 개를 고르거나 글을 써넣는 질문은 말로 답하지 못해요. 화면에서 직접 골라 주세요.
+- herdr에 상태를 알리지 않는 에이전트에게는 말을 전할 수 있지만, 언제 끝났는지 알 수 없어요.
+- 소리를 맡은 브라우저 탭을 닫으면 통화도 끊겨요.
+
+안 될 때는 `~/.config/herdr-callbar/helper.log`를 보세요. 막대가 안 보이면 `herdr-app check ~/.config/herdr-app/mods/callbar`가 이유를 알려 줘요.
+
+## 만든 방식
+
+```
+마이크, 스피커 ── 브라우저 탭 ═(WebRTC)═ ChatGPT 라이브
+                     │                      ║
+herdr 막대 ───── 도우미(Python) ───── codex app-server
+                     │
+                    hc ───── t7 (이 컴퓨터), vps/t7 (원격)
+```
+
+라이브 음성은 요청을 도우미에게 넘기기만 하고, 넘겨받은 요청에 답하려는 Codex 자신의 차례는 바로 멈춰요. 그래서 일은 늘 고른 에이전트가 해요.
+
+음성 엔진은 바꿔 끼울 수 있어요. [`helper/callbar/engines`](helper/callbar/engines/__init__.py)에 적힌 일곱 가지만 할 줄 알면 돼요. Muse나 Gemini 라이브도 여기에 맞아요. 아직 들어 있는 건 `chatgpt` 하나예요.
+
+시험:
+
+```sh
+npm install -g @openai/codex@0.180.0
+python3 -m unittest discover -s tests
+```
+
+Codex를 다루는 코드는 [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp)에서 가져왔어요. 말이 끝났는지 기다리는 시간처럼 통화를 다듬는 방법은 [Hermes Agent](https://github.com/NousResearch/hermes-agent)(MIT)를 읽고 배웠고, 코드는 가져오지 않았어요.
+
+MIT 라이선스.

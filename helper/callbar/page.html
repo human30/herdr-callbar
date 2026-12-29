@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Callbar</title>
+<style>
+  :root { color-scheme: light dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-content: center; padding: 2rem;
+         font: 16px/1.6 system-ui, sans-serif; text-align: center; }
+  #dot { width: .75rem; height: .75rem; border-radius: 50%; margin: 0 auto 1rem; background: #8a919c; }
+  body.on #dot { background: #3fa66b; }
+  p { margin: 0; max-width: 26rem; }
+</style>
+<div id="dot"></div>
+<p id="note" role="status"></p>
+<audio id="voice" autoplay></audio>
+<script>
+// Adapted from the live page of human30/is-chatgpt-mcp. The bar in Herdr has the buttons.
+const say = /*WORDS*/{};
+const $ = id => document.getElementById(id);
+const note = (text, on = false) => { $("note").textContent = text; document.body.classList.toggle("on", on); };
+const post = (path, value = {}) => fetch(path, { method: "POST", body: JSON.stringify(value) }).catch(() => {});
+let peer, mic, channel, muted = false, turn = 0;
+note(say.ready);
+
+function hangUp(text) {
+  turn++;
+  if (peer) peer.close();
+  if (mic) mic.getTracks().forEach(track => track.stop());
+  $("voice").srcObject = null;
+  peer = mic = channel = undefined;
+  note(text);
+}
+
+let silent = false;
+function play() {
+  $("voice").play().then(
+    () => { if (silent) { silent = false; note(say.talking, true); post("silent", { on: false }); } },
+    error => { if (error.name === "NotAllowedError") { silent = true; note(say.click); post("silent", { on: true }); } },
+  );
+}
+document.addEventListener("click", () => { if (silent) play(); });
+
+async function call() {
+  hangUp(say.calling);
+  const mine = turn;
+  let sound;
+  try {
+    sound = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+    });
+  } catch { if (mine === turn) { note(say.no_mic); post("mic"); } return; }
+  if (mine !== turn) { sound.getTracks().forEach(track => track.stop()); return; }
+  mic = sound;
+  mic.getAudioTracks().forEach(track => { track.enabled = !muted; });
+  try {
+    const line = peer = new RTCPeerConnection();
+    line.ontrack = event => {
+      $("voice").srcObject = event.streams[0] || new MediaStream([event.track]);
+      play();
+    };
+    line.onconnectionstatechange = () => {
+      if (line !== peer) return;
+      if (line.connectionState === "connected" && !silent) note(say.talking, true);
+      if (line.connectionState === "failed") post("broken");
+    };
+    mic.getTracks().forEach(track => line.addTrack(track, mic));
+    channel = line.createDataChannel("oai-events");
+    await line.setLocalDescription(await line.createOffer());
+    await new Promise(done => {
+      if (line.iceGatheringState === "complete") return done();
+      line.onicegatheringstatechange = () => line.iceGatheringState === "complete" && done();
+      setTimeout(done, 3000);
+    });
+    if (mine !== turn) return;
+    const reply = await fetch("offer", { method: "POST", body: line.localDescription.sdp });
+    const answer = await reply.json();
+    if (mine !== turn) return;
+    if (!answer.sdp) throw new Error(answer.error || "");
+    await line.setRemoteDescription({ type: "answer", sdp: answer.sdp });
+  } catch (error) { if (mine === turn) hangUp(say.ready); }
+}
+
+const orders = {
+  call,
+  hang_up() { muted = false; hangUp(say.ready); },
+  mute({ on }) { muted = on; if (mic) mic.getAudioTracks().forEach(track => { track.enabled = !on; }); },
+  frames({ frames }) { if (channel && channel.readyState === "open") frames.forEach(frame => channel.send(frame)); },
+  retire() { wire.close(); hangUp(say.retired); },
+};
+const wire = new EventSource("events");
+wire.onmessage = event => { const order = JSON.parse(event.data); orders[order.do](order); };
+wire.onopen = () => { if (!peer) note(say.ready); };
+wire.onerror = () => { hangUp(say.lost); };
+</script>
+</html>

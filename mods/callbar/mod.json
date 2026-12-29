@@ -1,0 +1,8 @@
+{
+  "place": "bottom",
+  "size": 52,
+  "palette": [
+    { "title": "말로 시키기: 통화 시작/끝 (Callbar: start or end the call)", "command": "callbar.toggle", "words": "voice call talk 음성 통화 전화 말로" },
+    { "title": "말로 시키기: 마이크 켜기/끄기 (Callbar: mute)", "command": "callbar.mute", "words": "voice mic mute 음성 마이크" }
+  ]
+}

@@ -1,0 +1,73 @@
+// Two pages in one Chromium: Callbar's own tab, and the far end of the call that plays ChatGPT.
+// Usage: node browser.mjs <page url>. Talks to the test over HTTP on the port that it prints.
+import { createRequire } from "node:module";
+import { createServer } from "node:http";
+import { execSync } from "node:child_process";
+
+const require = createRequire(import.meta.url);
+let playwright;
+try { playwright = require("playwright"); }
+catch { playwright = require(execSync("npm root -g").toString().trim() + "/playwright"); }
+
+const browser = await playwright.chromium.launch({
+  args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
+         "--autoplay-policy=document-user-activation-required",
+         "--disable-features=WebRtcHideLocalIpsWithMdns"],
+});
+const context = await browser.newContext({ locale: "ko-KR" });
+const far = await context.newPage();
+await far.goto("about:blank");
+
+async function pickUp(offer) {
+  return far.evaluate(async offer => {
+    const peer = window.peer = new RTCPeerConnection();
+    window.notes = [];
+    window.sound = new AudioContext();
+    const tone = sound.createOscillator(), out = sound.createMediaStreamDestination();
+    tone.connect(out); tone.start();
+    out.stream.getTracks().forEach(track => peer.addTrack(track, out.stream));
+    peer.ondatachannel = event => { event.channel.onmessage = message => notes.push(message.data); };
+    await peer.setRemoteDescription({ type: "offer", sdp: offer });
+    await peer.setLocalDescription(await peer.createAnswer());
+    await new Promise(done => {
+      if (peer.iceGatheringState === "complete") return done();
+      peer.onicegatheringstatechange = () => peer.iceGatheringState === "complete" && done();
+      setTimeout(done, 2000);
+    });
+    return peer.localDescription.sdp;
+  }, offer);
+}
+
+const heardIn = async page => page.evaluate(async () => {
+  const stats = [...(await window.peer.getStats()).values()];
+  const sound = stats.find(s => s.type === "inbound-rtp" && s.kind === "audio") || {};
+  return { state: window.peer.connectionState, energy: sound.totalAudioEnergy || 0 };
+});
+
+let tab;
+const server = createServer(async (request, response) => {
+  let body = "";
+  for await (const piece of request) body += piece;
+  let answer = {};
+  try {
+    if (request.url === "/open") {
+      tab = await context.newPage();
+      // The page keeps its peer to itself, so remember every one it makes.
+      await tab.addInitScript(() => {
+        const Real = RTCPeerConnection;
+        window.RTCPeerConnection = class extends Real { constructor(...a) { super(...a); window.peer = this; } };
+      });
+      await tab.goto(body);
+    } else if (request.url === "/pick-up") answer = { sdp: await pickUp(body) };
+    else if (request.url === "/look") {
+      answer = {
+        far: await heardIn(far), near: await heardIn(tab), notes: await far.evaluate(() => notes),
+        text: await tab.innerText("#note"),
+        playing: await tab.evaluate(() => { const v = document.getElementById("voice"); return !!v.srcObject && !v.paused; }),
+        muted: await tab.evaluate(() => peer.getSenders()[0].track?.enabled === false),
+      };
+    } else if (request.url === "/note") answer = { text: await tab.innerText("#note") };
+  } catch (error) { answer = { error: String(error) }; }
+  response.end(JSON.stringify(answer));
+}).listen(0, "127.0.0.1", () => console.log(server.address().port));
+process.stdin.on("end", async () => { await browser.close(); process.exit(0); }).resume();

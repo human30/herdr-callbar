@@ -1,0 +1,25 @@
+{
+  "compilerOptions": {
+    "allowJs": true,
+    "checkJs": true,
+    "noEmit": true,
+    "strict": false,
+    "target": "es2023",
+    "lib": [
+      "es2023"
+    ],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "types": [],
+    "skipLibCheck": true,
+    "paths": {
+      "herdr": [
+        "../.types/herdr.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "../.types/gpui-kit.d.ts",
+    "../mods/callbar/main.js"
+  ]
+}

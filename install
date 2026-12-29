@@ -1,0 +1,89 @@
+#!/usr/bin/env python3
+"""Puts Callbar into Herdr, or takes it out again: ./install, ./install --remove.
+
+It copies files into your own folders and changes no setting. Run it again after an update.
+"""
+
+import os
+import subprocess
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+HERDR = os.environ.get("HERDR_APP_HOME") or os.path.join(CONFIG, "herdr-app")
+HELPER = os.path.expanduser("~/.local/share/herdr-callbar")  # The bar looks for it here.
+
+
+def plan():
+    """Each file of this copy with the place it goes to."""
+    pairs = []
+    for name in sorted(os.listdir(os.path.join(HERE, "mods", "callbar"))):
+        pairs.append((f"mods/callbar/{name}", os.path.join(HERDR, "mods", "callbar", name)))
+    for name in sorted(os.listdir(os.path.join(HERE, "themes"))):
+        pairs.append((f"themes/{name}", os.path.join(HERDR, "themes", name)))
+    for folder, inner, names in os.walk(os.path.join(HERE, "helper")):
+        inner[:] = sorted(n for n in inner if n != "__pycache__")
+        below = os.path.relpath(folder, os.path.join(HERE, "helper"))
+        for name in sorted(names):
+            place = os.path.normpath(os.path.join(HELPER, below, name))
+            pairs.append((os.path.relpath(os.path.join(folder, name), HERE), place))
+    pairs.append(("LICENSE", os.path.join(HELPER, "LICENSE")))
+    return pairs
+
+
+def read(path):
+    try:
+        with open(path, "rb") as handle:
+            return handle.read()
+    except FileNotFoundError:
+        return None
+
+
+def helper(what):
+    command = [sys.executable, "-B", os.path.join(HERE, "helper", "callbar.py"), what]
+    return subprocess.run(command, stdout=subprocess.PIPE).stdout.decode().strip()
+
+
+def install():
+    if not os.path.isdir(HERDR):
+        return f"Herdr's folder isn't there: {HERDR}\nOpen herdr-app once, then run this again."
+    helper("stop")  # It would go on with the old code.
+    language = b'const lang = "%s";' % (helper("language") or "ko").encode()
+    changed = 0
+    for source, place in plan():
+        fresh = read(os.path.join(HERE, source))
+        if source.endswith("/lang.js"):
+            fresh = fresh.replace(b'const lang = "ko";', language)
+        # Herdr reloads a mod whenever one of its files is written, so equal ones are left alone.
+        if read(place) == fresh:
+            continue
+        os.makedirs(os.path.dirname(place), exist_ok=True)
+        with open(place + ".new", "wb") as handle:
+            handle.write(fresh)
+        os.replace(place + ".new", place)
+        changed += 1
+    print(f"Callbar is in {HERDR} ({changed} files written). Its bar is at the bottom of Herdr.")
+    print(helper("check"))  # What a call still needs, such as a sign-in.
+    return None
+
+
+def remove():
+    helper("stop")
+    folders = set()
+    for _source, place in plan():
+        if os.path.exists(place):
+            os.remove(place)
+        folders.add(os.path.dirname(place))
+    for folder in sorted(folders, key=len, reverse=True):
+        if folder != os.path.join(HERDR, "themes") and os.path.isdir(folder) and not os.listdir(folder):
+            os.rmdir(folder)
+    print("Callbar is out of Herdr. Its settings are still in ~/.config/herdr-callbar.")
+    return None
+
+
+if __name__ == "__main__":
+    if sys.version_info < (3, 9):
+        sys.exit("Callbar needs Python 3.9 or newer.")
+    if sys.argv[1:] not in ([], ["--remove"]):
+        sys.exit(__doc__)
+    sys.exit(remove() if sys.argv[1:] else install())

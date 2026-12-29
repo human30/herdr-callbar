@@ -4,7 +4,7 @@ import { View, div, svg, image } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import {
   agents, spaces, theme, run, exec, home, checking, props, shared, setShared, nextCommand,
-  openOverlay, closeOverlay,
+  openOverlay, closeOverlay, placement,
 } from "herdr";
 import { say } from "./words.js";
 
@@ -185,7 +185,7 @@ export default class Callbar extends View {
       .child(div().min_w(0).truncate().text_size(big ? 13 : 11.5).text_color(color).child(text));
   }
 
-  middle(t) {
+  middle(t, name = "") {
     const { status, message, question, job, lines = [], muted } = this.state;
     const box = v_flex().flex_1().min_w(0).gap(2).justify_center();
     if (question) {
@@ -203,7 +203,7 @@ export default class Callbar extends View {
     const mine = lines.findLast((l) => l.role === "user");
     const voice = lines.findLast((l) => l.role === "assistant");
     const minutes = job ? Math.floor(job.seconds / 60) : 0;
-    const doing = job ? [say(job.state), minutes ? say("min", minutes) : "", job.asked].filter(Boolean).join(" · ") : "";
+    const doing = job ? [name, say(job.state), minutes ? say("min", minutes) : "", job.asked].filter(Boolean).join(" · ") : "";
     const below = doing || voice?.text || "";
     return box
       .child(mine ? this.line(t, say("me"), mine.text, t.foreground) : this.line(t, "", say(muted ? "muted" : "listening"), muted ? t.ansi1 : t.accent))
@@ -228,6 +228,7 @@ export default class Callbar extends View {
     const live = this.live();
     const talking = this.state.status === "talking";
     const { muted, left } = this.state;
+    if (placement()) return this.floating(t);
     const plain = { bg: t.raised, ink: muted ? t.ansi1 : t.foreground };
     return h_flex().id("callbar").size_full().px(12).gap(12).items_center().bg(t.chrome)
       .border_t(1).border_color(t.border)
@@ -241,6 +242,23 @@ export default class Callbar extends View {
           .child(div().text_size(12).text_color(t.foreground).child(clock(Math.max(0, Math.floor((Date.now() - this.at) / 1000)))))
           .when(typeof left === "number", (el) => el.child(div().text_size(10.5).text_color(left <= 10 ? t.ansi1 : t.muted).child(say("left", left)))))
         .child(this.button("mic", t, muted ? "mic-off" : "mic", plain, (cx) => this.post(cx, "mute"))));
+  }
+
+  /** Over the `quiet` layout's page: nothing until there is a call, then only the call. The page
+   * itself has the button that starts it, and shows a question with its choices. */
+  floating(t) {
+    const { status, message, muted } = this.state;
+    if (!this.live() && !message) return div();
+    const name = this.target()?.name ?? "";
+    return h_flex().id("callbar").w(500).h(50).px(9).gap(11).items_center()
+      .child(this.live() ? this.button("call", t, "hang-up", { bg: t.ansi1, ink: t.chrome }, (cx) => this.toggle(cx))
+        : this.button("call", t, "phone", { bg: t.accent, ink: t.accent_foreground }, (cx) => this.toggle(cx)))
+      .child(this.middle(t, name))
+      .when(status === "talking", (el) => el
+        .child(div().flex_none().text_size(12).text_color(t.muted).child(clock(Math.max(0, Math.floor((Date.now() - this.at) / 1000)))))
+        .child(this.button("mic", t, muted ? "mic-off" : "mic", { bg: t.raised, ink: muted ? t.ansi1 : t.foreground }, (cx) => this.post(cx, "mute"))))
+      .when(!this.live(), (el) => el.child(div().id("dismiss").flex_none().px(8).py(4).rounded(7).text_size(12).text_color(t.muted).cursor_pointer()
+        .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.state = { status: "idle", seconds: 0, lines: [] }; cx.notify(); }).child(say("dismiss"))));
   }
 
   picker(t) {

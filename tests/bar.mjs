@@ -30,7 +30,7 @@ export const run = (...a) => { w.ran.push(a); }, home = () => "/home/someone", c
 export const exec = async (...a) => { w.execs.push(a); return w.exec; };
 export const props = () => w.props, shared = (k) => w.shared[k], setShared = (k, v) => { w.shared[k] = v; };
 export const nextCommand = () => new Promise((done) => { w.command = done; });
-export const openOverlay = (s) => { w.ran.push(["overlay", s]); return "o1"; }, closeOverlay = () => {};
+export const openOverlay = (s) => { w.ran.push(["overlay", s]); return "o1"; }, closeOverlay = () => {}, placement = () => w.placement ?? null;
 `;
 const hooks = `
 const made = ${JSON.stringify({ "gpui-kit": stub, "gpui-base": stub, herdr })};

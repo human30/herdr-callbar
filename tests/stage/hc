@@ -1,0 +1,142 @@
+#!/usr/bin/env python3
+"""A made-up herdr-core to try the mods on: what `hc` answers, from the world in $STAGE/world.json.
+
+It keeps no terminals. The app gets the list of them, their status and their labels; `exec --on` runs
+here, in that machine's own folder $STAGE/machines/<name>; what is sent and pressed is written to
+$STAGE/told.jsonl.
+"""
+
+import base64
+import json
+import os
+import struct
+import subprocess
+import sys
+import threading
+import time
+
+STAGE = os.environ["STAGE"]
+
+
+def world():
+    for _ in range(20):
+        try:
+            with open(os.path.join(STAGE, "world.json"), encoding="utf-8") as handle:
+                return json.load(handle)
+        except ValueError:
+            time.sleep(0.05)  # It is being written.
+    raise SystemExit("world.json is broken")
+
+
+def tell(**what):
+    with open(os.path.join(STAGE, "told.jsonl"), "a", encoding="utf-8") as handle:
+        handle.write(json.dumps(what, ensure_ascii=False) + "\n")
+
+
+def machines():
+    names = sorted({t["address"].split("/")[0] for t in world()["terminals"] if "/" in t["address"]})
+    return {"machines": [{"name": n, "id": n, "host": n, "state": "connected", "connected": True} for n in names]}
+
+
+def terminal(address):
+    return next((t for t in world()["terminals"] if t["address"] == address), None)
+
+
+def connect():
+    out, into, lock = sys.stdout.buffer, sys.stdin.buffer, threading.Lock()
+    into.readline()
+    methods = ["terminal.run", "terminal.list", "terminal.kill", "terminal.label", "terminal.attach",
+               "terminal.keep", "doc.get", "doc.set", "events.subscribe"]  # fmt: skip
+    hello = {"generation": 1, "version": "0.1.99", "methods": methods, "features": [],
+             "core": {"id": "stage", "name": "stage"}}  # fmt: skip
+    out.write(json.dumps({"jsonrpc": "2.0", "id": 0, "result": hello}).encode() + b"\n")
+    out.flush()
+
+    def frame(channel, kind, payload):
+        with lock:
+            out.write(struct.pack("<IBI", channel, kind, len(payload)) + payload)
+            out.flush()
+
+    docs = {}
+    seq = [1]
+
+    def follow(channel):
+        path, seen = os.path.join(STAGE, "world.json"), 0
+        while True:
+            now = os.stat(path).st_mtime_ns
+            if seen and now != seen:
+                seq[0] += 1
+                line = {"method": "missed", "params": {"seq": seq[0], "terminals": world()["terminals"]}}
+                frame(channel, 0, json.dumps(line).encode() + b"\n")
+            seen = now
+            time.sleep(0.1)
+
+    channels = 10
+    while True:
+        head = into.read(9)
+        if len(head) < 9:
+            return
+        channel, _kind, size = struct.unpack("<IBI", head)
+        payload = into.read(size)
+        if channel:
+            continue
+        ask = json.loads(payload)
+        what, params, result = ask["method"], ask.get("params") or {}, {}
+        if what == "events.subscribe":
+            channels += 1
+            result = {"channel": channels, "seq": seq[0], "terminals": world()["terminals"]}
+            threading.Thread(target=follow, args=(channels,), daemon=True).start()
+        elif what == "terminal.list":
+            result = {"terminals": world()["terminals"]}
+        elif what == "machine.list":
+            result = machines()
+        elif what == "doc.get":
+            kept = docs.get(params.get("on"))
+            found = kept or {"version": 1, "value": world().get("docs", {}).get(params.get("on") or "")}
+            result = found if found["value"] else {"version": 0, "value": None}
+        elif what == "doc.set":
+            docs[params.get("on")] = {"version": int(params.get("version") or 0) + 1, "value": params["value"]}
+            result = {"version": docs[params.get("on")]["version"]}
+        elif what == "terminal.attach":
+            channels += 1
+            result = {"channel": channels, "terminal": terminal(params.get("terminal")) or {}}
+        elif what == "terminal.run":
+            tell(run=params)
+            result = {"address": "t99"}
+        frame(0, 0, json.dumps({"jsonrpc": "2.0", "id": ask["id"], "result": result}).encode())
+
+
+def main(args):
+    if args[:1] == ["connect"]:
+        return connect()
+    if args[:1] in (["--version"], ["-V"]):
+        return print("hc 0.1.99")
+    if args[:1] == ["exec"]:
+        on = args[args.index("--on") + 1] if "--on" in args else None
+        home = os.path.join(STAGE, "machines", on) if on else os.environ["HOME"]
+        command = args[args.index("--") + 1 :]
+        done = subprocess.run(command, cwd=home, env={**os.environ, "HOME": home}, capture_output=True)
+        text = {k: base64.b64encode(getattr(done, k)).decode() for k in ("stdout", "stderr")}
+        return print(json.dumps({"code": done.returncode, **text}))
+    if args[:2] == ["machine", "ls"]:
+        return print(json.dumps(machines()))
+    if args[:1] == ["ls"]:
+        return print(json.dumps({"terminals": world()["terminals"]}))
+    rest = args[args.index("--") + 1 :] if "--" in args else [a for a in args[1:] if not a.startswith("--")]
+    if args[:1] == ["read"]:
+        return print(json.dumps({"text": world().get("screens", {}).get(rest[0], "")}))
+    if args[:1] in (["send"], ["keys"], ["interrupt"], ["put"]):
+        tell(**{args[0]: rest})
+        refused = world().get("refuse", {}).get(args[0])
+        if refused:
+            print(json.dumps({"error": {"kind": "blocked", "message": refused}}), file=sys.stderr)
+            sys.exit(1)
+        if args[0] == "put":
+            return print(json.dumps({"path": f"/tmp/herdr-core/stage/files/{os.path.basename(rest[1])}", "bytes": 1}))
+        return print(json.dumps({"outcome": "stopped"}))
+    print("{}")
+    return None
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

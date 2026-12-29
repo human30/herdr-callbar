@@ -1,0 +1,44 @@
+{
+  "id": "root", "type": "row", "title": "Quiet", "titlebar": "none", "traffic_lights": [18, 18],
+  "theme": { "light": "quiet-day", "dark": "quiet-night" },
+  "background": "background", "terminal_padding": [16, 12],
+  "resizable": true, "divider": { "width": 1, "color": "border", "hover": "accent" },
+  "children": [
+    {
+      "id": "side", "type": "column", "size": { "px": 272 }, "min": 200, "max": 420, "background": "chrome", "resizable": false,
+      "children": [
+        { "id": "side-top", "type": "block", "size": { "px": 50 }, "window_drag": true, "content": { "mod": "quiet", "props": { "part": "brand" } } },
+        { "id": "side-list", "type": "block", "content": { "mod": "quiet", "props": { "part": "side" } } }
+      ]
+    },
+    {
+      "id": "center", "type": "column", "resizable": false, "background": "background",
+      "children": [
+        { "id": "head", "type": "block", "size": { "px": 50 }, "window_drag": true, "content": { "mod": "quiet", "props": { "part": "head" } } },
+        { "id": "call-seat", "type": "block", "hidden": true, "size": { "px": 52 }, "content": { "mod": "callbar" } },
+        {
+          "id": "view", "type": "stack", "active": "page",
+          "floating": [{ "id": "call", "content": { "mod": "callbar" }, "edge": "top", "align": "center" }],
+          "children": [
+            { "id": "page", "type": "block", "content": { "mod": "quiet", "props": { "part": "page" } } },
+            {
+              "id": "terminals", "type": "block",
+              "content": {
+                "tab": "active",
+                "pane": { "gap": 8, "radius": 12, "border": { "width": 1, "color": "border" }, "focus": { "width": 1, "color": "accent" }, "lone": false }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "panel", "type": "column", "hidden": true, "size": { "px": 440 }, "min": 280, "max": 900, "background": "chrome", "resizable": true,
+      "divider": { "width": 1, "color": "border" },
+      "children": [
+        { "id": "changes", "type": "block", "content": { "mod": "changes", "props": { "bare": true } } },
+        { "id": "files", "type": "block", "content": { "mod": "files", "props": { "bare": true } } }
+      ]
+    }
+  ]
+}

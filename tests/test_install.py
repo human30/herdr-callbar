@@ -81,15 +81,22 @@ class Install(unittest.TestCase):
         self.assertIn("Codex가 안 보여요", said)  # The settings point to a Codex that isn't there.
         self.assertIn('const lang = "ko"', self.bar("lang.js"))
         self.assertFalse([f for f in self.files() if f.endswith((".pyc", ".new"))])
-        self.assertIn(".config/herdr-app/themes/quiet-night.json", self.files())
+        for name in ("themes/quiet-night.json", "layouts/quiet.json", "mods/quiet/icons/send.svg",
+                     "mods/quiet/from-herdr-chat/LICENSE"):  # fmt: skip
+            self.assertIn(".config/herdr-app/" + name, self.files())
+        self.assertFalse([f for f in self.files() if f.endswith(("gpui-kit.d.ts", "jsconfig.json"))])
         whole = self.files()
 
         self.assertIn("(0 files written)", self.install()[1])
         self.settings(port=self.port, codex="/nowhere/codex", language="en")
-        self.assertIn("(1 files written)", self.install()[1])
+        self.assertIn("(2 files written)", self.install()[1])
         self.assertIn('const lang = "en"', self.bar("lang.js"))
+        self.assertIn('const lang = "en"', self.bar("../quiet/lang.js"))
         self.assertEqual(self.files(), whole)
 
+        for place in ("mods/quiet/gpui-kit.d.ts", "mods/callbar/jsconfig.json", "data/quiet/p.png"):
+            os.makedirs(os.path.dirname(os.path.join(self.herdr, place)), exist_ok=True)
+            open(os.path.join(self.herdr, place), "w").close()  # What Herdr and the page leave there.
         code, said = self.install("--remove")
         self.assertEqual((code, self.files()), (0, before), said)
         self.assertFalse(os.path.exists(os.path.dirname(self.helper)))

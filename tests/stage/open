@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Opens herdr-app with the quiet layout on the made-up stage, and nothing of yours: its own home, its
+# own core, its own agents. Usage: open <herdr-app> <folder> [dark|light] [busy|ask]
+set -euo pipefail
+here=$(cd "$(dirname "$0")" && pwd); app=$1; root=$2
+python3 "$here/set.py" "$root" "${4:-ask}"
+export STAGE=$root HOME=$root/home HERDR_APP_HOME=$root/app HERDR_APP_NO_UPDATE=1 HERDR_APP_NO_SOUND=1 DO_NOT_TRACK=1
+export PATH=$here:$PATH HERDR_CORE_DIRS=$here XDG_CONFIG_HOME=$root/config XDG_STATE_HOME=$root/state
+mkdir -p "$root/app/mods" "$root/app/themes" "$root/app/layouts" "$HOME/.local/share/herdr-callbar"
+cp "$here/callbar.py" "$HOME/.local/share/herdr-callbar/"
+cp -R "$here"/../../mods/. "$root/app/mods/"
+cp "$here"/../../themes/*.json "$root/app/themes/"
+cp "$here"/../../layouts/*.json "$root/app/layouts/"
+[ -f "$root/app/shared.json" ] || echo '{"frame.welcomed":"stage","layout":"quiet"}' > "$root/app/shared.json"
+printf '{"appearance":"%s","telemetry":false,"updates":"off"}\n' "${3:-dark}" > "$root/app/settings.json"
+exec "$app"

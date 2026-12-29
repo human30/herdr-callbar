@@ -82,6 +82,20 @@ class Bar(CallCase):
         until(lambda: not self.call.moved)
         self.assertEqual(self.call.target, "vps/t2")
 
+    def test_over_the_page_there_is_only_the_call(self):
+        self.assertEqual(self.do("look", set={"placement": {"edge": "top"}})["text"], [])
+        self.do("command", "toggle")  # The page's own button does this.
+        self.shows("듣고 있어요", "0:0")
+        self.voice.user("테스트 돌려 줘")
+        self.voice.wants("Run the tests")
+        self.shows("테스트 돌려 줘", "Claude Code · 일하는 중")
+        self.do("click", "call")
+        until(lambda: self.do("look")["status"] == "ended")
+        self.voice.problem = __import__("callbar").Problem("signed_out")
+        self.do("command", "toggle")
+        self.shows("codex login")
+        self.assertEqual(self.do("click", "dismiss")["text"], [])
+
     def test_what_went_wrong_is_said(self):
         self.voice.problem = __import__("callbar").Problem("signed_out")
         self.do("click", "call")

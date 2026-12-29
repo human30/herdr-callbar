@@ -1,0 +1,317 @@
+// Runs the page's own code without Herdr, on the made-up stage in $STAGE: its modules are stood in
+// for, its elements are plain records, but records are really found and read with sh.
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { register } from "node:module";
+import { join } from "node:path";
+import test from "node:test";
+import { fileURLToPath } from "node:url";
+
+const kit = `
+const element = (name = "") => {
+  const node = { $name: name, $kids: [], $id: "", $click: null, $text: "" };
+  const self = new Proxy(node, { get(_t, name) {
+    if (name in node || typeof name === "symbol") return node[name];
+    return (...args) => {
+      if (name === "child") node.$kids.push(args[0]);
+      else if (name === "children") node.$kids.push(...args[0]);
+      else if (name === "id") node.$id = args[0];
+      else if (name === "on_click") node.$click = args[0];
+      else if (name === "when") { if (args[0]) args[1](self); }
+      return self;
+    };
+  } });
+  return self;
+};
+export const div = () => element(), h_flex = div, v_flex = div;
+export const svg = (path) => element(path), image = svg;
+export class View {}
+export const TextView = { markdown: (id, text) => element("markdown").id(id).child(text) };
+export const Textarea = { new: () => element("textarea") };
+export const TextareaState = { new: () => ({ $on: {}, $value: "", on(name, body) { this.$on[name] = body; }, value() { return this.$value; }, set_value(v) { this.$value = v; }, focus() {} }) };
+export const ScrollHandle = { new: () => ({ scroll_to_item() {}, content_size: () => ({ height: 0 }), viewport_size: () => ({ height: 0 }), offset: () => ({ y: 0 }) }) };
+`;
+const names = "agents spaces panes terminals focused layout theme settings run exec hc home appHome checking props window nextCommand openOverlay closeOverlay pickFiles pickFolder setAgentOrder knownAgents placement shared setShared";
+const herdr = names.split(" ").map((n) => `export const ${n} = (...a) => globalThis.world.${n}(...a);`).join("\n");
+const hooks = `
+const made = ${JSON.stringify({ "gpui-kit": kit, "gpui-base": kit, herdr })};
+export async function resolve(name, context, next) {
+  return name in made ? { url: "stub:" + name, shortCircuit: true } : next(name, context);
+}
+export async function load(url, context, next) {
+  return url.startsWith("stub:") ? { format: "module", source: made[url.slice(5)], shortCircuit: true }
+    : url.includes("/mods/") ? next(url, { ...context, format: "module" }) : next(url, context);
+}`;
+register("data:text/javascript," + encodeURIComponent(hooks));
+
+const { STAGE } = process.env;
+const stage = JSON.parse(readFileSync(join(STAGE, "world.json"), "utf8"));
+const PROGRAM = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
+const terminals = stage.terminals.map((t) => ({ ...t, program: PROGRAM[t.argv[0]] ? { key: t.argv[0], name: PROGRAM[t.argv[0]] } : null, report: t.status }));
+const agents = terminals.filter((t) => t.program).map((t) => ({
+  address: t.address, program: t.program, title: t.title, status: t.status.state, focused: t.address === "t1",
+  space: t.labels["herdr.space"], tab: t.labels["herdr.tab"], since: t.status_ms }));
+const world = globalThis.world = {
+  told: [], ran: [], screens: { ...stage.screens }, refuse: "", focus: "t1",
+  terminals: () => terminals, agents: () => agents.map((a) => ({ ...a, focused: a.address === world.focus })),
+  spaces: () => [], panes: () => terminals.map((t) => ({ terminal: t.address, tab: t.labels["herdr.tab"], cwd: t.foreground.cwd })),
+  focused: () => ({ terminal: world.focus, tab: terminals.find((t) => t.address === world.focus)?.labels["herdr.tab"] }),
+  layout: () => ({ id: "root", children: [{ id: "view", active: "page" }] }), window: () => ({ platform: "macos", visible: true }),
+  theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), checking: () => false, props: () => ({}),
+  run: (...a) => { world.ran.push(a); }, home: () => join(STAGE, "home"), appHome: () => join(STAGE, "app"),
+  nextCommand: () => new Promise(() => {}), openOverlay: (o) => { world.ran.push(o); return "o"; }, closeOverlay() {}, placement: () => null,
+  exec: (command, args, { on } = {}) => new Promise((done) => {
+    const child = spawn(command, args, { env: { ...process.env, HOME: on ? join(STAGE, "machines", on) : join(STAGE, "home") } });
+    const out = [], bad = [];
+    child.stdout.on("data", (d) => out.push(d)); child.stderr.on("data", (d) => bad.push(d));
+    child.on("close", (code) => done({ code, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(bad).toString() }));
+  }),
+  hc: async (args) => {
+    const rest = args.slice(args.indexOf("--") + 1);
+    if (args[0] === "read") return { code: 0, stdout: JSON.stringify({ text: world.screens[rest[0]] ?? "" }), stderr: "" };
+    world.told.push([args[0], ...rest]);
+    if (world.refuse) return { code: 1, stdout: "", stderr: JSON.stringify({ error: { message: world.refuse } }) };
+    world.after?.(args[0], rest);
+    return { code: 0, stdout: JSON.stringify({ outcome: "stopped", path: `/there/${rest[1]?.split("/").pop()}` }), stderr: "" };
+  },
+};
+const cx = {
+  notified: 0, notify() { this.notified++; }, sleep: (ms) => new Promise((done) => setTimeout(done, ms / 50)),
+  spawn(body) { const going = Promise.resolve(body(cx)); cx.last = going; return going; },
+  timer: { every() {} },
+};
+const mod = (name) => import(new URL(`../mods/quiet/${name}`, import.meta.url));
+const { split, cells, measure } = await mod("text.js");
+const { paint } = await mod("code.js");
+const { about, compare, gather, planOf, toolName } = await mod("changes.js");
+const { questionOn } = await mod("screen.js");
+const { locate, agentKind, machineOf, Record } = await mod("source.js");
+const { sizeOf, fit } = await mod("pictures.js");
+const { Chat } = await mod("chat.js");
+const { Page } = await mod("page.js");
+
+const all = (el, found = []) => { if (el && typeof el === "object") { found.push(el); el.$kids?.forEach((k) => all(k, found)); } return found; };
+const texts = (el) => all(el).flatMap((e) => e.$kids.filter((k) => typeof k === "string"));
+const press = (el, id) => all(el).find((e) => e.$id === id).$click({}, cx);
+const terminal = (address) => terminals.find((t) => t.address === address);
+const until = async (check) => { for (let n = 0; n < 200; n++) { if (check()) return; await cx.sleep(1000); } assert.fail(`never: ${check}`); };
+
+test("an answer comes apart into prose, tables, code and pictures", () => {
+  const parts = split("Hi\n\n| a | b |\n|---|--:|\n| `x|y` | 2 |\n| c \\| d |\n\n```js\n| not | a table |\n|---|---|\n```\n![Chart](docs/a b.png)\nBye\n```sh\nstill being writ");
+  assert.deepEqual(parts.map((p) => Object.keys(p)[0]), ["prose", "table", "code", "picture", "prose", "code"]);
+  assert.deepEqual(parts[1].table, { head: ["a", "b"], align: ["left", "right"], rows: [["`x|y`", "2"], ["c | d", ""]] });
+  assert.equal(parts[3].picture, "docs/a b.png");
+  assert.deepEqual(parts[5], { code: "still being writ", lang: "sh" });
+  assert.deepEqual(split("a | b\nno ruler"), [{ prose: "a | b\nno ruler" }]);
+  assert.deepEqual(split("![web](https://example.com/a.png)")[0].prose, "![web](https://example.com/a.png)");
+  assert.deepEqual(cells("| a | | c |"), ["a", "", "c"]);
+});
+
+test("a table fills the page or scrolls, and never runs thinner than its words", () => {
+  const table = { head: ["화면", "메모"], rows: [["상품 목록", "그림을 보일 때만 불러와요, 그래서 처음 화면이 훨씬 빨리 떠요"]] };
+  assert.equal(measure(table, 760).reduce((a, b) => a + b), 760);
+  const wide = { head: Array(12).fill("이름이 긴 칸"), rows: [Array(12).fill("값")] };
+  assert.ok(measure(wide, 760).every((w) => w >= 56));
+});
+
+test("colors change no letter of the code", () => {
+  const code = [
+    ["ts", "const a: string = `x ${1}\ny`; // 주석 'not a string\nreturn <Card near={() => 1} />;\n/* open"],
+    ["py", "def f(x):\n    \"\"\"한 줄\n    두 줄\"\"\"\n    return x['a#b']  # note\n"],
+    ["sh", "echo \"$#\" 'a b' # done\nx=${y#z}"], ["json", "{\"a\": [1, true, \"b\"]}"], ["sql", "SELECT * FROM t -- all\nWHERE a = 'x';"],
+    ["html", "<!-- c --><a href=\"x\">안녕</a>"], ["diff", "@@ -1 +1 @@\n-a\n+b\n c"], ["", "it's plain"], ["rust", "fn main<'a>() { let x = 'c'; }"],
+  ];
+  for (const [lang, text] of code) assert.equal(paint(text, lang).map((l) => l.map((p) => p.text).join("")).join("\n"), text, lang);
+  const kinds = Object.fromEntries(paint(code[0][1], "ts").flat().map((p) => [p.text.trim(), p.kind]));
+  assert.deepEqual([kinds.const, kinds["// 주석 'not a string"], kinds.Card], ["keyword", "comment", "keyword"]);
+  const long = "x = [" + "\"a\", ".repeat(40000) + "]";
+  const from = Date.now();
+  paint(long, "js");
+  assert.ok(Date.now() - from < 1500, "slow on a long line");
+});
+
+test("changes of every agent's own tools", () => {
+  assert.deepEqual(compare("a\nb\nc\n", "a\nB\nc\n").map((l) => l.mark + l.text), [" a", "-b", "+B", " c"]);
+  assert.deepEqual(compare("", "a\n").map((l) => l.mark), ["+"]);
+  const files = gather([
+    { name: "Edit", input: { file_path: "/a.js", old_string: "1", new_string: "2" } },
+    { name: "apply_patch", input: "*** Begin Patch\n*** Update File: b.py\n@@ x\n-1\n+2\n+3\n*** Delete File: c\n*** End Patch" },
+    { name: "replace_file_content", input: { TargetFile: "/a.js", TargetContent: "2", ReplacementContent: "" } },
+    { name: "Write", input: { file_path: "/bad", content: "x" }, error: true }, { name: "Read", input: { file_path: "/a.js" } },
+  ]);
+  assert.deepEqual(files.map((f) => [f.path, f.added, f.removed, f.gone]), [["/a.js", 1, 2, false], ["b.py", 2, 1, false], ["c", 0, 0, true]]);
+  assert.deepEqual([{ name: "Grep", input: { pattern: "x", path: "src" } }, { name: "Glob", input: { path: "src" } }, { name: "shell", input: { command: ["bash", "-lc", "ls -a"] } }].map(about), ["x", "src", "ls -a"]);
+  assert.equal(toolName("mcp__github__list_issues"), "github · list issues");
+  assert.deepEqual(planOf([{ name: "update_plan", input: { plan: [{ step: "a", status: "completed" }] } }]), [{ text: "a", state: "completed" }]);
+});
+
+test("the question on a screen reads as in the helper", () => {
+  const { screens, read } = JSON.parse(readFileSync(join(STAGE, "screens.json"), "utf8"));
+  screens.forEach((screen, n) => {
+    const { options, pointed, yesNo } = questionOn(screen);
+    assert.deepEqual({ options: options.map((o) => [o.key, o.text]), pointed, yesNo }, read[n], screen);
+  });
+  assert.notEqual(questionOn(screens[0]).mark, questionOn(screens[0].replace("rm -rf build", "rm -rf /")).mark);
+  assert.equal(questionOn(`12s\n${screens[0]}`).mark, questionOn(`13s\n${screens[0]}`).mark);
+});
+
+test("each agent's own record is found, here and on another machine", async () => {
+  for (const [address, kind, part] of [["t1", "claude", ".claude/projects"], ["t3", "codex", "rollout-"], ["t6", "agy", "transcript_full"], ["vps/t4", "claude", "machines/vps/.claude"]]) {
+    assert.equal(agentKind(terminal(address)), kind);
+    assert.ok((await locate(terminal(address), kind)).includes(part), address);
+  }
+  assert.equal(agentKind(terminal("t5")), null);
+  assert.equal(machineOf("vps/t4"), "vps");
+});
+
+test("a record is read by whole lines, however it grows", async () => {
+  const file = join(STAGE, "a record's.jsonl"), record = new Record(file, null);
+  writeFileSync(file, "하나\n둘");
+  assert.deepEqual(await record.more(), ["하나"]);
+  assert.deepEqual(await record.more(), []);
+  appendFileSync(file, "째\n셋\n");
+  assert.deepEqual(await record.more(), ["둘째", "셋"]);
+  writeFileSync(file, "새로\n");
+  await record.more();
+  assert.ok(record.anew);
+  await assert.rejects(new Record(join(STAGE, "gone"), null).more());
+});
+
+test("of a long record the end is read, cut between lines and never inside a letter", async () => {
+  for (const shift of [0, 1, 2]) {
+    const file = join(STAGE, "long.jsonl"), lines = Array.from({ length: 90000 }, (_x, n) => `${n} 가나다라마바사아자차카타파하`);
+    writeFileSync(file, "x".repeat(shift) + lines.join("\n") + "\n");
+    const record = new Record(file, null), found = await record.more();
+    assert.ok(record.cut && found.length > 50000);
+    assert.deepEqual(found, lines.slice(-found.length));
+    appendFileSync(file, "다음 줄이에요\n");
+    assert.deepEqual(await record.more(), ["다음 줄이에요"]);
+  }
+});
+
+test("a line too long to hand over is stepped over", async () => {
+  const file = join(STAGE, "huge.jsonl"), record = new Record(file, null);
+  writeFileSync(file, "a\n");
+  assert.deepEqual(await record.more(), ["a"]);
+  appendFileSync(file, "가".repeat(3_000_000) + "\nb\n");
+  assert.deepEqual(await record.more(), ["b"]);
+  appendFileSync(file, "c\n");
+  assert.deepEqual(await record.more(), ["c"]);
+});
+
+test("a conversation as blocks: work folded between words, changed files at the end", async () => {
+  const chat = new Chat("t1");
+  await chat.refresh(cx);
+  assert.equal(chat.state, "ready");
+  assert.deepEqual(chat.blocks().map((b) => b.kind), ["user", "work", "assistant", "work", "assistant", "work", "assistant", "changes", "notice"]);
+  assert.equal(chat.blocks(), chat.blocks(), "made once");
+  const codex = new Chat("t3"), agy = new Chat("t6");
+  await Promise.all([codex.refresh(cx), agy.refresh(cx)]);
+  assert.deepEqual(codex.blocks().map((b) => b.kind), ["user", "work", "assistant", "work"]);
+  assert.deepEqual(agy.blocks().map((b) => b.kind), ["user", "work", "assistant"]);
+  const shell = new Chat("t5");
+  await shell.refresh(cx);
+  assert.equal(shell.state, "shell");
+});
+
+test("an answer is pressed only while its question still stands", async () => {
+  const chat = new Chat("vps/t4"), screen = world.screens["vps/t4"];
+  await chat.refresh(cx);
+  assert.deepEqual(chat.question.options.map((o) => o.key), ["1", "2", "3"]);
+  world.told = [];
+  world.screens["vps/t4"] = screen.replace("migrate orders", "flush");
+  await chat.answer("1", cx);
+  assert.deepEqual(world.told, []);
+  assert.ok(chat.trouble && chat.question.text.includes("flush"));
+  world.after = () => { world.screens["vps/t4"] = ""; };
+  await chat.answer("1", cx);
+  assert.deepEqual([world.told, chat.trouble, chat.question], [[["keys", "vps/t4", "1"]], "", null]);
+});
+
+test("enter follows a digit only where that is what the agent waits for", async () => {
+  const chat = new Chat("vps/t4"), screen = world.screens["vps/t4"] = stage.screens["vps/t4"];
+  const agent = agents.find((a) => a.address === "vps/t4");
+  await chat.refresh(cx);
+  world.told = [];
+  world.after = () => { agent.status = "working"; }; // It took the 1; its screen is drawn anew only later.
+  await chat.answer("1", cx);
+  assert.deepEqual(world.told, [["keys", "vps/t4", "1"]]);
+  agent.status = "blocked";
+  chat.question = null;
+  await chat.refresh(cx);
+  world.told = [];
+  world.after = (_what, [, key]) => { world.screens["vps/t4"] = key === "enter" ? "" : screen.replace("❯ 1", "  1").replace("  2", "❯ 2"); };
+  await chat.answer("2", cx);
+  assert.deepEqual(world.told, [["keys", "vps/t4", "2"], ["keys", "vps/t4", "enter"]]);
+  world.screens["vps/t4"] = screen; world.after = null;
+  await chat.refresh(cx);
+  await chat.answer("3", cx);
+  assert.ok(chat.question && chat.trouble, "nothing moved: the question comes back, with a word on it");
+});
+
+test("the page turns with the agent, and words go to the one they were written for", async () => {
+  world.focus = "t1"; world.told = [];
+  const page = new Page(cx), { chat } = page;
+  await until(() => chat.state === "ready");
+  const shown = texts(page.render(cx));
+  assert.ok(shown.includes("줄어든 만큼") && shown.includes("바뀐 파일 2개") && shown.includes("Opus 5.5"));
+  page.input.set_value("half a thought");
+  world.focus = "vps/t4";
+  page.tick(cx);
+  await until(() => page.chat.question);
+  assert.equal(page.input.value(), "");
+  const asked = page.render(cx);
+  assert.ok(texts(asked).includes("Do you want to proceed?") && texts(asked).includes("Opus 5.5 · vps"));
+  page.input.set_value("hello");
+  page.send(cx);
+  assert.deepEqual(world.told, [], "a blocked agent takes an answer, not a message");
+  page.input.set_value("");
+  const before = cx.notified;
+  world.focus = "t1";
+  page.tick(cx);
+  assert.ok(cx.notified > before, "back at a page that was read before, it is drawn again");
+  assert.deepEqual([page.chat, page.input.value()], [chat, "half a thought"]);
+  press(page.render(cx), "send");
+  await until(() => world.told.length);
+  assert.deepEqual(world.told, [["send", "t1", "half a thought"]]);
+  assert.ok(texts(page.render(cx)).includes("half a thought"));
+});
+
+test("what was refused comes back into the box", async () => {
+  world.focus = "t1"; world.told = []; world.refuse = "it is busy";
+  const page = new Page(cx);
+  await until(() => page.chat.state === "ready");
+  page.attach(["/pics/a shot.png"], cx);
+  await cx.last;
+  assert.ok(page.chat.trouble.includes("it is busy"));
+  world.refuse = "";
+  page.attach(["/pics/a shot.png"], cx);
+  await cx.last;
+  world.refuse = "it is busy";
+  page.input.set_value("look at this");
+  page.send(cx);
+  await cx.last;
+  assert.deepEqual(world.told.at(-1), ["send", "t1", "'/there/a shot.png' look at this"]);
+  assert.deepEqual([page.input.value(), page.chat.files.length, page.chat.waiting.length], ["look at this", 1, 0]);
+  world.refuse = "";
+});
+
+test("sizes of pictures", () => {
+  const png = readFileSync(join(STAGE, "home/work/shop/docs/load-time.png"));
+  assert.deepEqual(sizeOf(png), [1240, 520, "png"]);
+  assert.equal(sizeOf(Buffer.from("no picture")), null);
+  assert.deepEqual(fit({ width: 1240, height: 520 }, 620, 420), [620, 260]);
+});
+
+test("every word is there in both languages, and every icon", () => {
+  const folder = fileURLToPath(new URL("../mods/quiet/", import.meta.url));
+  const code = readdirSync(folder).filter((n) => n.endsWith(".js")).map((n) => readFileSync(folder + n, "utf8")).join("\n");
+  const words = readFileSync(folder + "words.js", "utf8");
+  const keys = (from, to) => [...words.slice(words.indexOf(from), words.indexOf(to)).matchAll(/(?:^\s*|[{,]\s*)(\w+): "/gm)].map((m) => m[1]).sort();
+  const ko = keys("const KO", "const EN"), en = keys("const EN", "const words");
+  assert.deepEqual(ko, en);
+  for (const [, key] of code.matchAll(/\bsay\("(\w+)"/g)) assert.ok(ko.includes(key), `say("${key}")`);
+  const icons = readdirSync(folder + "icons");
+  for (const [, name] of code.matchAll(/\bicon\("([\w-]+)"/g)) assert.ok(icons.includes(`${name}.svg`), name);
+});

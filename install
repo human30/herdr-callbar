@@ -5,6 +5,7 @@ It copies files into your own folders and changes no setting. Run it again after
 """
 
 import os
+import shutil
 import subprocess
 import sys
 
@@ -12,21 +13,31 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
 HERDR = os.environ.get("HERDR_APP_HOME") or os.path.join(CONFIG, "herdr-app")
 HELPER = os.path.expanduser("~/.local/share/herdr-callbar")  # The bar looks for it here.
+TYPES = ("gpui-kit.d.ts", "jsconfig.json")  # Herdr writes these into every mod.
+MODS = ("callbar", "quiet")
+
+
+def under(folder, place):
+    """Each file below a folder of this copy with the place it goes to."""
+    top = os.path.join(HERE, folder)
+    for here, inner, names in os.walk(top):
+        inner[:] = sorted(n for n in inner if n != "__pycache__")
+        below = os.path.relpath(here, top)
+        for name in sorted(names):
+            if name not in TYPES:
+                yield (os.path.relpath(os.path.join(here, name), HERE),
+                       os.path.normpath(os.path.join(place, below, name)))  # fmt: skip
 
 
 def plan():
     """Each file of this copy with the place it goes to."""
     pairs = []
-    for name in sorted(os.listdir(os.path.join(HERE, "mods", "callbar"))):
-        pairs.append((f"mods/callbar/{name}", os.path.join(HERDR, "mods", "callbar", name)))
-    for name in sorted(os.listdir(os.path.join(HERE, "themes"))):
-        pairs.append((f"themes/{name}", os.path.join(HERDR, "themes", name)))
-    for folder, inner, names in os.walk(os.path.join(HERE, "helper")):
-        inner[:] = sorted(n for n in inner if n != "__pycache__")
-        below = os.path.relpath(folder, os.path.join(HERE, "helper"))
-        for name in sorted(names):
-            place = os.path.normpath(os.path.join(HELPER, below, name))
-            pairs.append((os.path.relpath(os.path.join(folder, name), HERE), place))
+    for mod in MODS:
+        pairs += under(f"mods/{mod}", os.path.join(HERDR, "mods", mod))
+    # The layout goes last: Herdr shows one only once its mods are there.
+    for kind in ("themes", "layouts"):
+        pairs += under(kind, os.path.join(HERDR, kind))
+    pairs += under("helper", HELPER)
     pairs.append(("LICENSE", os.path.join(HELPER, "LICENSE")))
     return pairs
 
@@ -62,7 +73,8 @@ def install():
             handle.write(fresh)
         os.replace(place + ".new", place)
         changed += 1
-    print(f"Callbar is in {HERDR} ({changed} files written). Its bar is at the bottom of Herdr.")
+    print(f"Callbar is in {HERDR} ({changed} files written).")
+    print('To see your agents as chats, pick "Quiet" among Herdr\'s layouts, or run: herdr-app do layout.switch --name quiet')
     print(helper("check"))  # What a call still needs, such as a sign-in.
     return None
 
@@ -74,8 +86,14 @@ def remove():
         if os.path.exists(place):
             os.remove(place)
         folders.add(os.path.dirname(place))
+    for mod in MODS:
+        for name in TYPES:
+            if os.path.exists(os.path.join(HERDR, "mods", mod, name)):
+                os.remove(os.path.join(HERDR, "mods", mod, name))
+    shutil.rmtree(os.path.join(HERDR, "data", "quiet"), ignore_errors=True)  # Copies of pictures it showed.
+    kept = [os.path.join(HERDR, kind) for kind in ("themes", "layouts")]
     for folder in sorted(folders, key=len, reverse=True):
-        if folder != os.path.join(HERDR, "themes") and os.path.isdir(folder) and not os.listdir(folder):
+        if folder not in kept and os.path.isdir(folder) and not os.listdir(folder):
             os.rmdir(folder)
     print("Callbar is out of Herdr. Its settings are still in ~/.config/herdr-callbar.")
     return None

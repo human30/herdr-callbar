@@ -1,11 +1,19 @@
 """A made-up call for the stage: no sound, no account, one picture of a call that goes on."""
-import json, subprocess, sys, time
+import json
+import os
+import subprocess
+import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from english import english
 
 STARTED = time.time()
 STATE = {"status": "talking", "version": 1, "target": "t1", "muted": False, "lines": [
     {"role": "user", "text": "주문 내역도 빠르게 해 달라고 해 줘"},
     {"role": "assistant", "text": "네, 맡겼어요. 끝나면 알려 드릴게요."}]}
+if os.environ.get("STAGE_IN") == "en":
+    STATE = json.loads(english(json.dumps(STATE, ensure_ascii=False)))
 
 
 class Call(BaseHTTPRequestHandler):

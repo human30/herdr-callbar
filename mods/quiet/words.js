@@ -40,9 +40,9 @@ const EN = {
   noLogHint: "It shows up with the first message. If not, look at the terminal", unknown: "This agent's records can't be read yet",
   loading: "Reading the chat…", openTerminal: "Show the terminal", earlier: "Show earlier messages", cutOff: "Earlier messages are left out",
   unread: "The record could not be read. {0}", bottom: "To the end",
-  read: "Read {0} files", search: "Searched {0} times", edit: "Edited {0} files", run: "Ran {0} commands", web: "Looked on the web {0} times",
-  agent: "Called {0} helpers", other: "Used {0} tools", failed: "{0} failed", thought: "Thoughts", noOutput: "It printed nothing",
-  running: "{0} · {1}", changed: "{0} files changed", plan: "To do", moreLines: "{0} more lines",
+  read: "Read {0} {0|file|files}", search: "Searched {0} {0|time|times}", edit: "Edited {0} {0|file|files}", run: "Ran {0} {0|command|commands}", web: "Looked on the web {0} {0|time|times}",
+  agent: "Called {0} {0|helper|helpers}", other: "Used {0} {0|tool|tools}", failed: "{0} failed", thought: "Thoughts", noOutput: "It printed nothing",
+  running: "{0} · {1}", changed: "{0} {0|file|files} changed", plan: "To do", moreLines: "{0} more {0|line|lines}",
   took: "Took {0}", s: "{0}s", ms: "{0}m {1}s", hm: "{0}h {1}m",
   interrupted: "Stopped", compacted: "The start of a long chat was summed up", model_changed: "The model is now {0}",
   code: "Code", copy: "Copy", copied: "Copied", image: "The picture did not load",
@@ -55,8 +55,10 @@ const EN = {
 
 /** @type {Record<string, string>} */
 const words = lang === "en" ? EN : KO;
-/** @type {(key: string, ...values: (string | number)[]) => string} */
-export const say = (key, ...values) => (words[key] ?? key).replace(/\{(\d)\}/g, (_m, n) => String(values[n] ?? "")).trim();
+/** `{0}` is the first value, `{0|file|files}` the word that goes with it.
+ * @type {(key: string, ...values: (string | number)[]) => string} */
+export const say = (key, ...values) => (words[key] ?? key).replace(/\{(\d)\|(.*?)\|(.*?)\}/g, (_m, n, one, more) => (values[n] === 1 ? one : more))
+  .replace(/\{(\d)\}/g, (_m, n) => String(values[n] ?? "")).trim();
 
 /** Picks 이/가 for a name. A name that does not end in Hangul keeps 가, as people read it so. */
 export const subject = (name) => {

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sets a made-up stage: agents, their records and what stands on their screens. Nothing in it comes
-from a real conversation. Usage: set.py <folder> [busy|ask]"""
+from a real conversation. Usage: set.py <folder> [busy|ask] [ko|en]"""
 
 import json
 import os
@@ -10,7 +10,10 @@ import sys
 import time
 import zlib
 
+from english import english
+
 NOW = time.time()
+IN_ENGLISH = sys.argv[3:] == ["en"]
 KO_TABLE = """| 화면 | 전 | 후 | 줄어든 만큼 | 메모 |
 |---|---:|---:|---:|---|
 | 상품 목록 | 2.4초 | 0.9초 | 62% | 그림을 보일 때만 불러와요 |
@@ -81,7 +84,7 @@ def chart(path, wide=1240, tall=520):
 def write(path, what):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path + ".new", "wb") as handle:
-        handle.write(what if isinstance(what, bytes) else what.encode())
+        handle.write(what if isinstance(what, bytes) else (english(what) if IN_ENGLISH else what).encode())
     os.replace(path + ".new", path)
 
 
@@ -100,7 +103,7 @@ COUNT = [0]
 def said(*blocks):
     COUNT[0] += 1
     content = [{"type": "text", "text": b} if isinstance(b, str) else b for b in blocks]
-    return {"type": "assistant", "message": {"id": f"m{COUNT[0]}", "role": "assistant", "model": "claude-opus-5-5-20261101", "content": content,
+    return {"type": "assistant", "message": {"id": f"m{COUNT[0]}", "role": "assistant", "model": "claude-opus-4-5-20251101", "content": content,
                                              "usage": {"input_tokens": 9000, "output_tokens": 400}}}  # fmt: skip
 
 
@@ -185,7 +188,7 @@ def photos():
     said = lambda text: item("message", role="assistant", content=[{"type": "output_text", "text": text}])  # noqa: E731
     patch = "*** Begin Patch\n*** Update File: scripts/photos.py\n@@\n-SIZE = 2400\n+SIZE = 1200\n+FORMAT = \"webp\"\n*** End Patch"
     return [
-        {"type": "turn_context", "payload": {"model": "gpt-6-codex", "effort": "medium"}},
+        {"type": "turn_context", "payload": {"model": "gpt-5-codex", "effort": "medium"}},
         {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "u1"}},
         item("message", role="user", content=[{"type": "input_text", "text": "상품 사진이 너무 무거워. 보기에는 그대로 두고 줄여 줘."}]),
         item("reasoning", summary=[{"type": "summary_text", "text": "사진의 크기와 형식을 먼저 본다."}]),
@@ -201,7 +204,7 @@ def photos():
 def slides():
     return [
         {"type": "USER_INPUT", "step_index": 0, "content": "<USER_REQUEST>\n발표 자료를 어떤 순서로 보여 주면 좋을까?\n</USER_REQUEST>"},
-        {"type": "PLANNER_RESPONSE", "step_index": 1, "model": "gemini-3.5-pro", "tool_calls": [{"name": "view_file", "args": {"AbsolutePath": "/work/notes/slides.md"}}]},
+        {"type": "PLANNER_RESPONSE", "step_index": 1, "model": "gemini-2.5-pro", "tool_calls": [{"name": "view_file", "args": {"AbsolutePath": "/work/notes/slides.md"}}]},
         {"type": "GENERIC", "step_index": 2, "content": "# 발표\n1. 소개\n2. 숫자\n3. 시연", "status": "DONE"},
         {"type": "PLANNER_RESPONSE", "step_index": 3, "content": "시연을 앞으로 옮기는 게 좋아요.\n\n1. **시연**: 무엇이 달라졌는지 먼저 보여 줘요\n2. **숫자**: 왜 중요한지 알려 줘요\n3. **다음 일**: 부탁할 것을 하나만 말해요"},
     ]

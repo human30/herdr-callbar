@@ -263,7 +263,7 @@ export class Page {
 
 const zoom = () => Number(settings().zoom) || 1;
 
-/** `claude-opus-5-5-20261101` as people say it: Opus 5.5. */
+/** `claude-opus-4-5-20251101` as people say it: Opus 4.5. */
 function modelName(model) {
   if (!model) return "";
   const claude = /^claude-(?:(\d+)(?:-(\d+))?-)?([a-z]+)(?:-(\d+)(?:-(\d{1,2}))?)?(?:-\d{8})?(?:\[.*\])?$/.exec(model);

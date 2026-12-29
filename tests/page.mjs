@@ -255,14 +255,14 @@ test("the page turns with the agent, and words go to the one they were written f
   const page = new Page(cx), { chat } = page;
   await until(() => chat.state === "ready");
   const shown = texts(page.render(cx));
-  assert.ok(shown.includes("줄어든 만큼") && shown.includes("바뀐 파일 2개") && shown.includes("Opus 5.5"));
+  assert.ok(shown.includes("줄어든 만큼") && shown.includes("바뀐 파일 2개") && shown.includes("Opus 4.5"));
   page.input.set_value("half a thought");
   world.focus = "vps/t4";
   page.tick(cx);
   await until(() => page.chat.question);
   assert.equal(page.input.value(), "");
   const asked = page.render(cx);
-  assert.ok(texts(asked).includes("Do you want to proceed?") && texts(asked).includes("Opus 5.5 · vps"));
+  assert.ok(texts(asked).includes("Do you want to proceed?") && texts(asked).includes("Opus 4.5 · vps"));
   page.input.set_value("hello");
   page.send(cx);
   assert.deepEqual(world.told, [], "a blocked agent takes an answer, not a message");

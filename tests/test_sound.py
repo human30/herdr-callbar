@@ -2,32 +2,26 @@
 
 import json
 import os
-import shutil
 import subprocess
 import unittest
 from urllib.request import Request
 
-from test_codex import AGENTS, Whole as _Whole, find_codex, opener, until
+import test_codex
+from test_codex import AGENTS, opener, until
 from world import HERE
 
-_HAS_BROWSER = bool(shutil.which("node")) and subprocess.run(
-    ["node", "-e", "const r=require('child_process').execSync('npm root -g').toString().trim();"
-                   "const p=require(r+'/playwright');"
-                   "process.exit(require('fs').existsSync(p.chromium.executablePath())?0:1)"],
-    capture_output=True).returncode == 0  # fmt: skip
 
-
-@unittest.skipUnless(os.environ.get("CALLBAR_SOUND") or (find_codex() and _HAS_BROWSER),
-                     "needs the Codex CLI, node and playwright")  # fmt: skip
-class Sound(_Whole):
+@unittest.skipUnless(os.environ.get("CALLBAR_SOUND"),
+                     "opens Chrome; set CALLBAR_SOUND=1 with playwright-core and Codex installed")  # fmt: skip
+class Sound(test_codex.Whole):
     # Only this file's own test runs here.
-    for _name in [n for n in dir(_Whole) if n.startswith("test_")]:
+    for _name in [n for n in dir(test_codex.Whole) if n.startswith("test_")]:
         locals()[_name] = None
 
     def setUp(self):
         super().setUp()
         self.browser = subprocess.Popen(
-            ["node", os.path.join(HERE, "browser.mjs")],
+            ["timeout", "100", "node", os.path.join(HERE, "browser.mjs")],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE,
         )  # fmt: skip
         self.addCleanup(self.browser.wait, 20)

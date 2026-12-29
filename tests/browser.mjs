@@ -1,15 +1,14 @@
-// Two pages in one Chromium: Callbar's own tab, and the far end of the call that plays ChatGPT.
+// Two pages in one Chrome: Callbar's own tab, and the far end of the call that plays ChatGPT.
 // Usage: node browser.mjs <page url>. Talks to the test over HTTP on the port that it prints.
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
 import { execSync } from "node:child_process";
 
 const require = createRequire(import.meta.url);
-let playwright;
-try { playwright = require("playwright"); }
-catch { playwright = require(execSync("npm root -g").toString().trim() + "/playwright"); }
+const playwright = require(execSync("npm root -g").toString().trim() + "/playwright-core");
 
 const browser = await playwright.chromium.launch({
+  channel: "chrome",
   args: ["--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream",
          "--autoplay-policy=document-user-activation-required",
          "--disable-features=WebRtcHideLocalIpsWithMdns"],

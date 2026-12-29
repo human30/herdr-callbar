@@ -19,8 +19,8 @@ jobs:
       matrix:
         include:
           - { os: ubuntu-24.04, python: "3.9" } # The version Apple ships.
-          - { os: ubuntu-latest, python: "3.14", sound: must, types: true }
-          - { os: macos-latest, python: "3.14", sound: must }
+          - { os: ubuntu-latest, python: "3.14", sound: true, types: true }
+          - { os: macos-latest, python: "3.14", sound: true }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
@@ -36,13 +36,6 @@ jobs:
       - name: Install what drives the runner's own Chrome in the test of the sound
         if: matrix.sound
         run: npm install -g playwright-core@1.63.0
-      - name: Say yes to the microphone, as there is nobody at this Mac to ask
-        if: runner.os == 'macOS'
-        run: |
-          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
-            (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
-            VALUES ('kTCCServiceMicrophone', 'io.github.human30.callbar', 0, 2, 4, 1, 'UNUSED', 0)"
-          echo "CALLBAR_MIC=1" >> "$GITHUB_ENV"
       - name: Check the bar against Herdr's own types
         if: matrix.types
         run: |
@@ -54,7 +47,18 @@ jobs:
         env:
           HERDR: 51704c84ae953579165ea68210111b4cdb20f0fd
       - name: Test, one file beside another
-        run: ls test_*.py | sed 's/\.py$//' | xargs -P 4 -n 1 python -m unittest -v
+        run: ls test_*.py | sed 's/\.py$//' | grep -v test_sound | xargs -P 4 -n 1 python -m unittest -v
+        working-directory: tests
+      - name: Say yes to the microphone, as there is nobody at this Mac to ask
+        if: runner.os == 'macOS'
+        run: |
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
+            (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
+            VALUES ('kTCCServiceMicrophone', 'io.github.human30.callbar', 0, 2, 4, 1, 'UNUSED', 0)"
+          echo CALLBAR_MIC=1 >> "$GITHUB_ENV"
+      - name: Test the sound
+        if: matrix.sound
+        run: python -m unittest -v test_sound
         working-directory: tests
         env:
-          CALLBAR_SOUND: ${{ matrix.sound }}
+          CALLBAR_SOUND: must

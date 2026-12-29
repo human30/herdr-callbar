@@ -12,7 +12,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from socketserver import TCPServer
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from . import Problem, __version__
 from .call import Call
@@ -21,24 +21,39 @@ _PAGE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "page.html")
 _MAX_BODY = 256 * 1024
 _LOOK_S = 20.0
 _CALL_WAIT_S = 6.0
+_APP_WAIT_S = 12.0
+_BEAT_S = 5.0
 
 
 class Page:
-    """The browser tab that carries the sound. The newest one is the one in use."""
+    """The page that carries the sound: in a browser tab or, on a Mac, in an app with no window.
 
-    def __init__(self, url: str, folder: str, browser: str = ""):
-        self.url, self._browser = url, browser
+    The newest page is the one in use. ``launch`` starts the app with the file that holds the
+    page's address. When it can't be started, a browser takes over and ``why`` names the reason.
+    """
+
+    def __init__(self, url: str, folder: str, browser: str = "",
+                 launch: Optional[Callable[[str], bool]] = None, why: str = ""):  # fmt: skip
+        self.url, self._browser, self._launch, self.why = url, browser, launch, why
+        self.in_app = launch is not None
+        self.on_why: Callable[[], None] = lambda: None
         self._allowed = os.path.join(folder, "mic-allowed")
+        self._address = os.path.join(folder, "address")
         self._tab: Optional[queue.Queue[Optional[dict[str, Any]]]] = None
         self._lock = threading.Lock()
+        self._joined = threading.Event()
         self._offered = threading.Event()
         self.wanted = False
-        self.call_state: Any = None
 
-    def join(self) -> "queue.Queue[Optional[dict[str, Any]]]":
+    def join(self, in_app: bool = False) -> "queue.Queue[Optional[dict[str, Any]]]":
         tab: queue.Queue[Optional[dict[str, Any]]] = queue.Queue()
         with self._lock:
+            if in_app != self.in_app:  # A tab from before the app, or an app that came too late.
+                tab.put({"do": "retire"})
+                tab.put(None)
+                return tab
             old, self._tab = self._tab, tab
+        self._joined.set()
         if old:
             old.put({"do": "retire"})
             old.put(None)
@@ -60,10 +75,40 @@ class Page:
             self._tab.put(order)
             return True
 
+    def _answers(self) -> bool:
+        """Wait for the app's offer, which can hang on the user's yes for the microphone."""
+        while not self._offered.wait(0.3):
+            if self._tab is None:
+                return False
+        return True
+
+    def _call_app(self) -> bool:
+        assert self._launch is not None
+        if self._send({"do": "call"}) and self._answers():
+            return True
+        for _ in range(2):  # Once more, because it may have ended just as it was asked.
+            if not self.wanted:
+                return True
+            self._joined.clear()
+            handle = os.open(self._address, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(handle, "w", encoding="utf-8") as file:
+                file.write(self.url)
+            if not self._launch(self._address):
+                return False
+            if self._joined.wait(_APP_WAIT_S) and self._answers():
+                return True
+        return False
+
     def call(self) -> None:
-        """Have a tab make an offer; open one if there is none or the old one sleeps."""
+        """Have the page make an offer; open one if there is none or the old one sleeps."""
         self.wanted = True
         self._offered.clear()
+        if self.in_app:
+            if self._call_app() or not self.wanted:
+                return
+            with self._lock:
+                self.in_app, self.why = False, "app_silent"
+            self.on_why()
         if self._send({"do": "call"}) and self._offered.wait(_CALL_WAIT_S):
             return
         if not self.wanted:
@@ -77,13 +122,20 @@ class Page:
     def offered(self) -> None:
         self.wanted = False
         self._offered.set()
-        with open(self._allowed, "w", encoding="utf-8"):
-            pass
+        if not self.in_app:
+            with open(self._allowed, "w", encoding="utf-8"):
+                pass
 
     def hang_up(self) -> None:
         self.wanted = False
         self._offered.set()
         self._send({"do": "hang_up"})
+
+    def end(self) -> None:
+        """The helper ends. The app ends with it, and a tab says so."""
+        with self._lock:
+            if self._tab is not None:
+                self._tab.put(None)
 
     def mute(self, on: bool) -> None:
         self._send({"do": "mute", "on": on})
@@ -200,23 +252,24 @@ class Handler(BaseHTTPRequestHandler):
         elif name == "hello":
             self._json({"version": __version__})
         elif name == "events":
-            self._events()
+            self._events("app=1" in query)
         else:
             self._reply(404, b"Not found", "text/plain")
 
-    def _events(self) -> None:
+    def _events(self, in_app: bool) -> None:
         page = self.server.page
         self._head(200, "text/event-stream")
         self.close_connection = True
-        tab = page.join()
+        tab = page.join(in_app)
         try:
             while True:
                 try:
-                    order = tab.get(timeout=5)
+                    order = tab.get(timeout=_BEAT_S)
                 except queue.Empty:
                     self.wfile.write(b": still here\n\n")
                     self.wfile.flush()
-                    self.server.seen = time.monotonic()
+                    if not in_app:  # An open tab is wanted. The app nobody sees ends with an idle helper.
+                        self.server.seen = time.monotonic()
                     continue
                 if order is None:
                     return

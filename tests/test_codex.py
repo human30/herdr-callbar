@@ -30,6 +30,8 @@ opener = build_opener(ProxyHandler({}))
     find_codex() or os.environ.get("CI"), "needs the Codex CLI: npm install -g @openai/codex"
 )
 class Whole(unittest.TestCase):
+    launch = None  # What starts the Mac's app, in the tests that use it.
+
     def setUp(self):
         self.folder = os.path.realpath(tempfile.mkdtemp(prefix="callbar-"))
         self.addCleanup(shutil.rmtree, self.folder, True)
@@ -42,7 +44,7 @@ class Whole(unittest.TestCase):
         self.addCleanup(self.engine.close)
         self.door = Door(0, "t" * 32)
         self.addCleanup(self.door.leave)
-        page = Page(self.door.url, self.folder)
+        page = Page(self.door.url, self.folder, launch=self.launch)
         self.call = Call(self.engine, Herdr(os.path.join(HERE, "fake_hc.py")), config, page)
         self.addCleanup(self.call.stop)
         self.door.serve(self.call, page)

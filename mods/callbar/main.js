@@ -198,7 +198,7 @@ export default class Callbar extends View {
       return message ? box.child(this.line(t, "", message, t.ansi1))
         : box.child(this.line(t, "", say("call"), t.foreground)).child(this.line(t, "", say("hint"), t.muted, false));
     }
-    if (status !== "talking") return box.child(this.line(t, "", say(status), t.muted));
+    if (status !== "talking") return box.child(this.line(t, "", message || say(status), t.muted));
     if (message) return box.child(this.line(t, "", message, t.ansi1));
     const mine = lines.findLast((l) => l.role === "user");
     const voice = lines.findLast((l) => l.role === "assistant");

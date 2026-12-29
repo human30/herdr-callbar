@@ -50,8 +50,8 @@ def read(path):
         return None
 
 
-def helper(what):
-    command = [sys.executable, "-B", os.path.join(HERE, "helper", "callbar.py"), what]
+def helper(what, folder=os.path.join(HERE, "helper")):
+    command = [sys.executable, "-B", os.path.join(folder, "callbar.py"), what]
     return subprocess.run(command, stdout=subprocess.PIPE).stdout.decode().strip()
 
 
@@ -75,7 +75,7 @@ def install():
         changed += 1
     print(f"Callbar is in {HERDR} ({changed} files written).")
     print('To see your agents as chats, pick "Quiet" among Herdr\'s layouts, or run: herdr-app do layout.switch --name quiet')
-    print(helper("check"))  # What a call still needs, such as a sign-in.
+    print(helper("check", HELPER))  # What a call still needs. On a Mac this also makes its app.
     return None
 
 
@@ -91,6 +91,13 @@ def remove():
             if os.path.exists(os.path.join(HERDR, "mods", mod, name)):
                 os.remove(os.path.join(HERDR, "mods", mod, name))
     shutil.rmtree(os.path.join(HERDR, "data", "quiet"), ignore_errors=True)  # Copies of pictures it showed.
+    if os.path.isdir(os.path.join(HELPER, "Callbar.app")):
+        if sys.platform == "darwin":  # Its line in the settings for the microphone.
+            subprocess.run(["/usr/bin/tccutil", "reset", "Microphone", "io.github.human30.callbar"], capture_output=True)
+        shutil.rmtree(os.path.join(HELPER, "Callbar.app"))
+    for folder in folders:
+        if folder.startswith(HELPER):  # Python leaves these behind when it runs without -B.
+            shutil.rmtree(os.path.join(folder, "__pycache__"), ignore_errors=True)
     kept = [os.path.join(HERDR, kind) for kind in ("themes", "layouts")]
     for folder in sorted(folders, key=len, reverse=True):
         if folder not in kept and os.path.isdir(folder) and not os.listdir(folder):

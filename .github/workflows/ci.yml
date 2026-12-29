@@ -4,7 +4,6 @@ on:
   push:
     branches: [main]
   pull_request:
-  workflow_dispatch: # Also runs on a Mac, whose minutes cost ten times as much in a private repo.
 
 permissions:
   contents: read
@@ -18,27 +17,27 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        where: ${{ fromJSON(github.event_name == 'workflow_dispatch' && '["ubuntu-24.04 3.9", "ubuntu-latest 3.14", "macos-latest 3.14"]' || '["ubuntu-24.04 3.9", "ubuntu-latest 3.14"]') }}
         include:
-          - { where: "ubuntu-24.04 3.9", os: ubuntu-24.04, python: "3.9" } # The version Apple ships.
-          - { where: "ubuntu-latest 3.14", os: ubuntu-latest, python: "3.14", whole: true }
-    runs-on: ${{ matrix.os || 'macos-latest' }}
+          - { os: ubuntu-24.04, python: "3.9" } # The version Apple ships.
+          - { os: ubuntu-latest, python: "3.14", sound: true, types: true }
+          - { os: macos-latest, python: "3.14", sound: true }
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
-          python-version: ${{ matrix.python || '3.14' }}
+          python-version: ${{ matrix.python }}
       - uses: actions/setup-node@v5
         with:
           node-version: 24
       - name: Install the Codex client, which the tests connect to a made-up ChatGPT
         run: npm install -g @openai/codex@0.180.0
       - name: Install what drives the runner's own Chrome in the test of the sound
-        if: matrix.whole
+        if: matrix.sound
         run: npm install -g playwright-core@1.63.0
       - name: Check the bar against Herdr's own types
-        if: matrix.whole
+        if: matrix.types
         run: |
           mkdir .types
           for name in herdr gpui-kit; do
@@ -48,7 +47,18 @@ jobs:
         env:
           HERDR: 51704c84ae953579165ea68210111b4cdb20f0fd
       - name: Test, one file beside another
-        run: ls test_*.py | sed 's/\.py$//' | xargs -P 4 -n 1 python -m unittest -v
+        run: ls test_*.py | sed 's/\.py$//' | grep -v test_sound | xargs -P 4 -n 1 python -m unittest -v
+        working-directory: tests
+      - name: Say yes to the microphone, as there is nobody at this Mac to ask
+        if: runner.os == 'macOS'
+        run: |
+          sqlite3 "$HOME/Library/Application Support/com.apple.TCC/TCC.db" "INSERT OR REPLACE INTO access
+            (service, client, client_type, auth_value, auth_reason, auth_version, indirect_object_identifier, flags)
+            VALUES ('kTCCServiceMicrophone', 'io.github.human30.callbar', 0, 2, 4, 1, 'UNUSED', 0)"
+          echo CALLBAR_MIC=1 >> "$GITHUB_ENV"
+      - name: Test the sound
+        if: matrix.sound
+        run: python -m unittest -v test_sound
         working-directory: tests
         env:
-          CALLBAR_SOUND: ${{ matrix.whole && 'must' || '' }}
+          CALLBAR_SOUND: must

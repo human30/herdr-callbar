@@ -134,6 +134,7 @@ class Voice:
 class Tab:
     def __init__(self):
         self.calls, self.gone, self.muted = 0, 0, False
+        self.in_app, self.why = False, ""
         self.on_call = lambda: None
 
     def call(self):

@@ -97,9 +97,30 @@ class Install(unittest.TestCase):
         for place in ("mods/quiet/gpui-kit.d.ts", "mods/callbar/jsconfig.json", "data/quiet/p.png"):
             os.makedirs(os.path.dirname(os.path.join(self.herdr, place)), exist_ok=True)
             open(os.path.join(self.herdr, place), "w").close()  # What Herdr and the page leave there.
+        self.command(sys.executable, self.helper, "language")  # Without -B, so Python leaves its own files.
+        self.assertTrue([f for f in self.files() if f.endswith(".pyc")])
         code, said = self.install("--remove")
         self.assertEqual((code, self.files()), (0, before), said)
         self.assertFalse(os.path.exists(os.path.dirname(self.helper)))
+
+    @unittest.skipUnless(sys.platform == "darwin", "needs a Mac")
+    def test_a_mac_gets_its_app(self):
+        os.makedirs(self.herdr)
+        self.env["DEVELOPER_DIR"] = "/nowhere"
+        code, said = self.install()
+        self.assertEqual(code, 0, said)
+        self.assertIn("통화할 때 브라우저가 열려요", said)
+
+        self.env["DEVELOPER_DIR"] = "/Library/Developer/CommandLineTools"  # Few people have all of Xcode.
+        code, said = self.install()
+        self.assertEqual(code, 0, said)
+        app = os.path.join(os.path.dirname(self.helper), "Callbar.app")
+        program = os.path.join(app, "Contents", "MacOS", "Callbar")
+        made = os.stat(program).st_mtime_ns
+        self.assertEqual(self.command("codesign", "--verify", "--strict", app)[0], 0)
+        self.install()
+        self.assertEqual(os.stat(program).st_mtime_ns, made)  # Or macOS would ask for the microphone again.
+        self.assertNotIn("브라우저", said)
 
     def test_the_installed_helper_starts_and_stops(self):
         os.makedirs(self.herdr)

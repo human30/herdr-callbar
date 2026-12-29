@@ -118,6 +118,10 @@ test("a table fills the page or scrolls, and never runs thinner than its words",
   assert.equal(measure({ head: ["a", "b"], align: ["right", "right"], rows: [["1", "2"]] }, 900).reduce((a, b) => a + b), 900);
   const wide = { head: Array(12).fill("이름이 긴 칸"), rows: [Array(12).fill("값")] };
   assert.ok(measure(wide, 760).every((w) => w >= 56));
+  const months = { head: [...Array(12).keys()].map(String).concat("note"), align: [...Array(12).fill("right"), "left"],
+    rows: [[...Array(12).fill("250,371"), "A note that is long enough to need its room"]] };
+  const parts = measure(months, 800);
+  assert.ok(parts.reduce((a, b) => a + b) > 800 && parts.at(-1) >= 300); // It scrolls, so the note keeps its room.
 });
 
 test("colors change no letter of the code", () => {

@@ -108,6 +108,7 @@ export function measure({ head, rows, align = [] }, page, size = 13.8) {
     30 + 1.03 * Math.max(longest(h), ...rows.slice(0, 200).map((r) => longest(r[n]))))));
   const sum = (widths) => widths.reduce((a, b) => a + b, 0);
   let total = sum(wants);
+  const full = [...wants];
   if (total > page) {
     // Take the room from the widest columns first: their text can wrap.
     for (let turn = 0; turn < 400 && total > page; turn++) {
@@ -116,7 +117,8 @@ export function measure({ head, rows, align = [] }, page, size = 13.8) {
       wants.forEach((w, n) => { if (w > widest - 8) wants[n] = Math.max(130, w - 8); });
       total = sum(wants);
     }
-    if (total > page) return wants.map(Math.floor);
+    // It scrolls anyway, so the words get room again instead of making every row tall.
+    if (total > page) return full.map((w) => Math.floor(Math.min(w, Math.max(320, page * 0.4))));
   }
   const widths = wants.map((w) => Math.floor(w * Math.min(1.5, page / total)));
   const words = widths.map((w, n) => (align[n] === "right" ? 0 : w));

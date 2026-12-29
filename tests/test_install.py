@@ -84,7 +84,7 @@ class Install(unittest.TestCase):
         whole = self.files()
 
         self.assertIn("(0 files written)", self.install()[1])
-        self.settings(port=self.port, language="en")
+        self.settings(port=self.port, codex="/nowhere/codex", language="en")
         self.assertIn("(1 files written)", self.install()[1])
         self.assertIn('const lang = "en"', self.bar("lang.js"))
         self.assertEqual(self.files(), whole)

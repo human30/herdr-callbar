@@ -256,6 +256,14 @@ class Approvals(CallCase):
         self.assertEqual(self.agents.see()["keys"], ["3"])
         self.assertEqual(self.agents.got()[1], "대신 이름만 바꿔 줘.")
 
+    def test_an_agent_that_is_done_before_the_answer_is_checked(self):
+        self.ask(on_key={"3": {"state": "idle", "screen": "● Not removed"}})
+        self.read_out()
+        self.voice.user("아니, 대신 이름만 바꿔 줘.")
+        until(lambda: len(self.agents.got()) == 2, what="the other request")
+        self.assertEqual(self.agents.got()[1], "대신 이름만 바꿔 줘.")
+        self.assertFalse([t for t in self.voice.told if "Not removed" in t])
+
     def test_a_question_that_changed_is_read_again(self):
         self.ask()
         self.read_out()
@@ -264,6 +272,10 @@ class Approvals(CallCase):
         self.voice.user("네")
         until(lambda: any("rm -rf src" in t for t in self.voice.told), what="the new question")
         self.assertEqual(self.agents.see()["keys"], [])
+        time.sleep(1.5)  # It is read once, and an answer at the keyboard is noticed as well.
+        self.assertEqual(sum("rm -rf src" in t for t in self.voice.told), 1)
+        self.agents.becomes("idle", says="\n● 그대로 뒀어요.")
+        self.told("그대로 뒀어요")
 
     def test_digits_that_only_move_the_pointer(self):
         moved = PERMISSION.replace(" ❯ 1", "   1").replace("   3. No", " ❯ 3. No")

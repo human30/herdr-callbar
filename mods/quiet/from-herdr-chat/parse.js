@@ -118,9 +118,9 @@ export function toText(x) {
   return "";
 }
 
-const extOf = (media) => ({ "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp" })[media] ?? "png";
+export const extOf = (media) => ({ "image/jpeg": "jpg", "image/jpg": "jpg", "image/gif": "gif", "image/webp": "webp" })[media] ?? "png";
 
-function fromDataUrl(url) {
+export function fromDataUrl(url) {
   const m = /^data:([^;]+);base64,(.*)$/s.exec(url ?? "");
   return m ? { data: m[2], ext: extOf(m[1]) } : null;
 }

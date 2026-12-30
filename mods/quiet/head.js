@@ -1,8 +1,8 @@
 // The line above the page: what is open, where it runs, and the way to its terminal and files.
 import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { agents, panes, run, spaces, window } from "herdr";
-import { colors, icon, isHidden, pressable, showing, target, titleOf } from "./look.js";
+import { panes, run, spaces, window } from "herdr";
+import { colors, everyone, icon, isHidden, pressable, showing, target, titleOf } from "./look.js";
 import { say } from "./words.js";
 
 export class Head {
@@ -10,7 +10,7 @@ export class Head {
 
   render(_cx) {
     const t = colors(), address = target(), at = window();
-    const agent = agents().find((a) => a.address === address);
+    const agent = everyone().find((a) => a.address === address);
     const pane = panes().find((p) => p.terminal === address);
     const space = spaces().find((s) => s.tabs.some((tab) => tab.id === pane?.tab));
     const folded = isHidden("side"), page = showing() === "page", panel = !isHidden("panel");

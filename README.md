@@ -8,9 +8,9 @@ Makes [herdr-app](https://github.com/herdrdev/herdr-app) read like a desktop cha
 - **Calls** let you **talk** to the coding agents that are running. The voice is the live voice of your ChatGPT plan, through the official Codex program you are already signed in to.
 - **Themes**: the dark `quiet-night` and the light `quiet-day`.
 
-Claude Code, Codex and Antigravity work the same on this computer and on another machine that Herdr is connected to. Calls also work with any other agent that reports its status to Herdr.
+It reads Claude Code, Codex, Antigravity, OpenCode, Muse Code, Pi, Freehand, Hermes, Cursor, GitHub Copilot, Grok and Kimi, on this computer and on another machine that Herdr is connected to ([how each was tried](#agents-it-can-read)). Calls work with any agent that reports its status to Herdr.
 
-> Unofficial and still experimental. It is not made by, affiliated with, endorsed by or sponsored by Herdr, OpenAI, Anthropic or Google. ChatGPT and Codex are trademarks of OpenAI, Claude of Anthropic, and Antigravity of Google. They appear here only to say what this works with.
+> Unofficial and still experimental. It is not made by, affiliated with, endorsed by or sponsored by Herdr, OpenAI, Anthropic, Google or the makers of the other agents. ChatGPT and Codex are trademarks of OpenAI, Claude of Anthropic, and Antigravity of Google; the other names belong to their makers. They appear here only to say what this works with.
 
 ![The dark look: a conversation with a table](docs/quiet-dark.png)
 
@@ -27,7 +27,7 @@ The pictures are the real herdr-app (on Linux) with made-up conversations. Fonts
 - macOS or Linux. For calls without a browser window on a Mac, Apple's developer tools as well. If you use `git` or Homebrew you most likely have them; if not, run `xcode-select --install`.
 - For calls only: Codex. Install it with `npm install -g @openai/codex` and sign in **with ChatGPT** in `codex login` (tested with 0.180.0).
 
-Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set.
+Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set. OpenCode, Hermes and Cursor keep their conversations in a database, so for those it needs `sqlite3` or Python 3, which most machines have.
 
 ## Install
 
@@ -76,6 +76,18 @@ To go back, press `Herdr's own look` at the bottom left, or pick `main` in the s
 | Top right | `Terminal` shows the live terminal. The button beside it opens Herdr's changes and files |
 
 Conversations are drawn from the records the agents keep themselves. They are read and never changed. From another machine they come through Herdr's own connection, and they go nowhere else. Pictures in a conversation are copied to `~/.config/herdr-app/data/quiet`, because Herdr only draws files from its own folder, and are deleted after a week.
+
+### Agents it can read
+
+| Agent | How it was tried |
+|---|---|
+| OpenCode 1 and 2, Grok, Kimi, Hermes | The real programs on Linux, with a made-up model: reading while it runs, sending, and answering what they ask |
+| Freehand, Pi | The same, but these two ask for no permission |
+| Claude Code, Codex, Antigravity | Made-up conversations in the shape these programs write |
+| GitHub Copilot | Not run. Written from the event types GitHub publishes for it, and tried with made-up conversations |
+| Muse Code, Cursor | Not run. Written from what open readers of their records found out, and tried with made-up conversations |
+
+Any other agent shows as a terminal. Where an agent leaves no sure sign of which conversation is open, it is the one whose words stand on its screen. Without a match the page says that it found none and offers the terminal.
 
 ## Calls
 
@@ -155,11 +167,11 @@ Make `~/.config/herdr-callbar/config.json` if you want any of these, and run `in
 ## Good to know
 
 - Live voice in Codex is still **an experimental feature**. If calls stop working after a Codex update, look there first.
-- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations; calls with a made-up ChatGPT and a made-up Herdr, and through a browser tab also on a Mac with a real ChatGPT plan. **Not tried yet:** the app without a window with a real ChatGPT plan, the records of real agents, and a real remote machine.
-- The layout can read the records of Claude Code, Codex and Antigravity. Other agents show as terminals. If one of the three changes how it writes its record, its conversation may not show. The terminal still does.
-- Of a long conversation, the last 3 MB are read. Code blocks can't be selected with the mouse; use `Copy`.
+- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations and with the real programs [named above](#agents-it-can-read); calls with a made-up ChatGPT and a made-up Herdr, and through a browser tab also on a Mac with a real ChatGPT plan. **Not tried yet:** the app without a window with a real ChatGPT plan, and a real remote machine.
+- If an agent changes how it writes its record, its conversation may not show. The terminal still does.
+- Of a long conversation only the end is read: the last 3 MB, or the last few hundred messages from a database. Code blocks can't be selected with the mouse; use `Copy`.
 - Questions with several answers, or with text to type, can't be answered by voice. Answer them on the screen.
-- An agent that does not report its status to Herdr can be talked to, but nothing knows when it is done.
+- OpenCode 1, Freehand, Cursor and older versions of Hermes don't report their status to Herdr. The layout reads it from their screens. On a call you can talk to them, but the call doesn't know when they are done.
 - When a browser tab carries the sound, closing it ends the call.
 - If you said no to the microphone, turn Callbar on in **System Settings > Privacy & Security > Microphone**. After an update that changes the app's source, macOS asks once more.
 
@@ -188,6 +200,8 @@ tests/stage/open "$(command -v herdr-app)" /tmp/stage dark ask en  # Opens the l
 ```
 
 How to find and read the agents' records comes from [herdr-chat](https://github.com/naruse/herdr-chat) and [herdr-chat-plus](https://github.com/AIPIXZ/herdr-chat-plus) (MIT). One file of theirs, slightly changed, is in [`mods/quiet/from-herdr-chat`](mods/quiet/from-herdr-chat) with its license. The look and the icons are new, and no fonts or logo files of others are included.
+
+Each agent has a small file of its own in [`mods/quiet/agents`](mods/quiet/agents), and [`index.js`](mods/quiet/agents/index.js) there says what one has to hold. How Muse Code and the Cursor CLI write their records was learned from [shepherd](https://github.com/finik/shepherd), [doubleagent](https://github.com/seanthegeek/doubleagent), [txcript](https://crates.io/crates/txcript) and [agento11y](https://github.com/grafana/agento11y), without taking code from them.
 
 The code that talks to Codex comes from [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp). Ways to smooth a call, such as how long to wait before you are done talking, were learned from reading [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT), without taking code from it.
 

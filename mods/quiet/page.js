@@ -226,10 +226,10 @@ export class Page {
       .when(lines.length > 0, (el) => el.child(div().px(12).py(9).rounded(10).bg(t.background).border(1).border_color(t.border)
         .text_size(12.5).line_height("20px").font_family(mono()).text_color(t.foreground).child(lines.slice(-7).join("\n"))))
       .when(Boolean(asks), (el) => el.child(div().text_size(13.5).line_height("20px").text_color(t.foreground).child(asks)))
-      .child(v_flex().w_full().gap(6).children(choices.map(({ key, text }, n) => h_flex().id(`choice-${key}`).w_full().min_h(38).px(12).py(7).gap(11).items_center().rounded(10).cursor_pointer()
+      .child(v_flex().w_full().gap(6).children(choices.map(({ key, text }, n) => ({ key, text, picked: question.pointed ? key === question.pointed : !n })).map(({ key, text, picked }) => h_flex().id(`choice-${key}`).w_full().min_h(38).px(12).py(7).gap(11).items_center().rounded(10).cursor_pointer()
         .bg(t.raised).hover((s) => s.bg(t.selected)).on_click(press(key))
-        .child(h_flex().size(21).flex_none().items_center().justify_center().rounded(6).bg(n ? t.surface : t.accent)
-          .child(div().text_size(11.5).font_medium().text_color(n ? t.muted : t.accent_foreground).child(question.options.length ? key : key.toUpperCase())))
+        .child(h_flex().size(21).flex_none().items_center().justify_center().rounded(6).bg(picked ? t.accent : t.surface)
+          .child(div().text_size(11.5).font_medium().text_color(picked ? t.accent_foreground : t.muted).child(question.options.length ? key : key.toUpperCase())))
         .child(div().flex_1().min_w(0).text_size(13.5).line_height("20px").text_color(t.foreground).child(text)))))
       .child(h_flex().id("elsewhere").cursor_pointer().on_click(() => run("layout.select", { stack: "view", child: "terminals" }))
         .child(div().text_size(12.3).text_color(t.dim).hover((s) => s.text_color(t.foreground)).child(say("other_answer"))));

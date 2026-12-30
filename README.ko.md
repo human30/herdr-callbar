@@ -29,7 +29,7 @@ Claude Code, Codex, Antigravity, OpenCode, Muse Code, Pi, Freehand, Hermes, Curs
 
 화면만 쓸 거면 Codex가 없어도 돼요.
 
-원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요. OpenCode, Hermes, Cursor는 대화를 데이터베이스에 담아 두어서 `sqlite3`나 Python 3이 있어야 하는데, 대개는 이미 있어요.
+원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요. OpenCode, Hermes, Cursor는 대화를 데이터베이스에 담아 두어서 `sqlite3`나 Python 3이 있어야 하는데, 대개는 이미 있어요. 윈도우 기기에는 그것도 필요 없어요. 윈도우에 들어 있는 PowerShell로 다 읽어요.
 
 ## 설치
 

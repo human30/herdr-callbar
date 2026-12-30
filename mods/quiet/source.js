@@ -2,6 +2,7 @@
 // the agent runs on. Where each agent keeps it stands in agents/.
 import { exec } from "herdr";
 import { Buffer } from "buffer";
+import { FAMILY, power, SQL as POWER_SQL } from "./windows.js";
 
 const TAIL = 3 * 1024 * 1024; // Of a long record only the end is read.
 const PIECE = 4 * 1024 * 1024; // Herdr hands over 8 MiB at most, and a picture can be one long line.
@@ -10,7 +11,31 @@ const MOST = 7.5 * 1024 * 1024;
 /** `vps/t7` is on vps, `t7` is here. */
 export const machineOf = (address) => (address?.includes("/") ? address.slice(0, address.indexOf("/")) : null);
 
-export const shell = (script, args, on) => exec("sh", ["-c", script, "sh", ...args], { on });
+const windows = new Set();
+/** Whether a machine turned out to run Windows. */
+export const onWindows = (on) => windows.has(on ?? "");
+
+/** Runs a script on a machine, written for sh and for the PowerShell of Windows. The sh that Git brings
+ * along there knows neither the programs nor the folders, so it isn't used.
+ * @param {{ sh: string, power: string }} script @param {string[]} args @param {string | null} on
+ * @param {{ timeout?: number }} more */
+export async function shell(script, args, on, more = {}) {
+  if (onWindows(on)) return power(script.power, args, on, more);
+  let none = null;
+  try {
+    const done = await exec("sh", ["-c", `[ "\${OS-}" = Windows_NT ] && exit 97\n${script.sh}`, "sh", ...args], { on, ...more });
+    if (done.code !== 97) return done;
+  } catch (error) { none = error; }
+  if (none && !/cannot start sh\b/.test(none.message ?? none)) throw none;
+  let done;
+  try { done = await power(script.power, args, on, more); } catch (error) { throw none ?? error; }
+  windows.add(on ?? "");
+  return done;
+}
+
+/** Whether two paths name one folder. Windows takes "/" for a backslash, and minds no capitals. */
+export const same = (one, other) => plain(one) === plain(other);
+const plain = (path = "") => { const bare = path.replace(/^\\\\\?\\/, ""); return /^([a-z]:|\\\\)/i.test(bare) ? bare.replace(/\\/g, "/").replace(/\/+$/, "").toLowerCase() : path; };
 
 // Asks a database one thing: sql <file> <statement>. Every Mac has sqlite3, and most else has Python.
 const SQL = `sql() { if command -v sqlite3 >/dev/null 2>&1; then sqlite3 -batch -init /dev/null -readonly -cmd '.timeout 3000' "$1" "$2"
@@ -36,11 +61,12 @@ began() { ps -o etime= -p "$1" 2>/dev/null | tr -d ' ' | awk -F: -v now="$now" '
 given() { { tr '\\0' '\\n' < "/proc/$1/environ" || { ps -Eww -o command= -p "$1" || ps eww -o command= -p "$1"; } | tr ' ' '\\n'; } 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
 `;
 
-/** The lines a script prints about the program in a terminal, on that terminal's machine. */
+/** The lines a script prints about the program in a terminal, on that terminal's machine.
+ * @param {{ sh: string, power: string }} script */
 export async function ask(terminal, script, ...args) {
-  const pid = terminal?.foreground?.pid;
+  const pid = terminal?.foreground?.pid ?? terminal?.pid;
   if (!pid) return [];
-  const found = await shell(SQL + HELP + script, [String(pid), ...args], machineOf(terminal.address));
+  const found = await shell({ sh: SQL + HELP + script.sh, power: FAMILY + POWER_SQL + script.power }, [String(pid), ...args], machineOf(terminal.address));
   if (found.code === 4) throw new Error(found.stderr.trim());
   return found.stdout.split("\n").filter(Boolean);
 }
@@ -55,13 +81,24 @@ export const born = (at, began) => at > Number(began) * 1000 - 3000 && at < Numb
 
 // The first line says where the piece starts and how long the record is. A piece always starts with a
 // line: half a line may start with half a letter, and then its bytes can't be counted here.
-const READ = `s=$(wc -c < "$1") || exit 3
+const READ = { sh: `s=$(wc -c < "$1") || exit 3
 s=$((s)); o=$2; skip=$5
 [ "$o" -lt 0 ] && { o=$((s - $3)); skip=1; [ "$o" -le 0 ] && { o=0; skip=0; }; }
 [ "$o" -gt "$s" ] && { o=0; skip=0; }
 [ "$skip" = 1 ] && o=$((o + $(tail -c +$((o + 1)) "$1" | head -n 1 | wc -c)))
 echo "$o $s"
-tail -c +$((o + 1)) "$1" | head -c "$4"`;
+tail -c +$((o + 1)) "$1" | head -c "$4"`,
+  power: String.raw`$f = open $a[0]; if (!$f) { stop 'The record is gone' 3 }
+$s = $f.Length; $o = [long]$a[1]; $most = [int]$a[3]; $skip = $a[4] -eq '1'; $b = New-Object byte[] 65536
+if ($o -lt 0) { $o = $s - [long]$a[2]; $skip = $true; if ($o -le 0) { $o = 0; $skip = $false } }
+if ($o -gt $s) { $o = 0; $skip = $false }
+if ($skip) {
+  $f.Position = $o
+  while (($n = $f.Read($b, 0, $b.Length)) -gt 0) { $end = [Array]::IndexOf($b, [byte]10, 0, $n); if ($end -ge 0) { $o += $end + 1; break }; $o += $n }
+}
+say ([string]$o + ' ' + $s)
+$f.Position = $o
+while ($most -gt 0 -and ($n = $f.Read($b, 0, [Math]::Min($most, $b.Length))) -gt 0) { $sink.Write($b, 0, $n); $most -= $n }` };
 
 export class Record {
   constructor(file, on, tail = TAIL) {
@@ -80,7 +117,7 @@ export class Record {
     let piece = PIECE;
     for (let turn = 0; turn < 40; turn++) {
       const found = await shell(READ, [this.file, String(this.at), String(this.tail), String(piece), this.skip ? "1" : "0"], this.on);
-      if (found.code !== 0) throw new Error(found.stderr.trim().split("\n").pop() || `sh ${found.code}`);
+      if (found.code !== 0) throw new Error(found.stderr.trim().split("\n").pop() || `exit ${found.code}`);
       const first = found.stdout.indexOf("\n");
       const [from, size] = found.stdout.slice(0, first).split(" ").map(Number);
       if (this.at < 0) this.cut = from > 0;
@@ -108,6 +145,9 @@ export class Record {
 
 /** What stands in a text, as SQL writes it. */
 export const quote = (text) => `'${String(text).replace(/'/g, "''")}'`;
+
+const ROWS = { sh: `${SQL}sql "$1" "$2"`, power: `${POWER_SQL}$out = sql $a[0] $a[1]; if ($null -eq $out) { stop $wrong 1 }
+$b = [Text.Encoding]::UTF8.GetBytes($out); $sink.Write($b, 0, $b.Length)` };
 
 /** A conversation kept in a database. `about({ since, from, most })` gives the SQL for the rows that
  * changed, one JSON object to a row, each with its `key` first. The very first object says how far
@@ -143,7 +183,7 @@ export class Rows {
     for (;;) {
       let wrong = "";
       try {
-        const found = await shell(`${SQL}sql "$1" "$2"`, [this.file, this.about({ since: Math.max(0, this.at - this.back), from: this.from, most: this.most })], this.on);
+        const found = await shell(ROWS, [this.file, this.about({ since: Math.max(0, this.at - this.back), from: this.from, most: this.most })], this.on);
         const lines = found.stdout.split("\n").filter(Boolean);
         if (found.code !== 0) wrong = found.stderr.trim().split("\n").pop() || `sql ${found.code}`;
         else if (!lines.length) return { lines, head: null };

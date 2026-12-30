@@ -30,17 +30,21 @@ export const programOf = ({ key, name }) => ({ key, name, icon: key === "freehan
 export const starters = AGENTS.filter((agent) => agent.run).map((agent) => ({ ...programOf(agent), run: agent.run }));
 const BRIEF = 150 * 1024;
 
+/** A program's own name: `C:\\bin\\codex.CMD` is codex. */
+const bare = (path) => String(path ?? "").split(/[\\/]/).pop().toLowerCase().replace(/\.(exe|cmd|bat|ps1)$/, "");
+
 /** What was started, and with what. A script stands after what runs it. */
 function startedAs(terminal) {
-  const argv = terminal?.foreground?.argv ?? terminal?.argv ?? [];
-  const script = /(^|\/)(python[\d.]*|node|bun|deno|ruby|uv)$/i.test(argv[0] ?? "") ? argv.findIndex((one, n) => n > 0 && !one.startsWith("-")) : 0;
+  let argv = terminal?.foreground?.argv ?? terminal?.argv ?? [];
+  if (/^(pwsh|powershell)$/.test(bare(argv[0])) && argv.at(-1).startsWith("& ")) argv = [...argv.at(-1).matchAll(/'((?:[^']|'')*)'/g)].map((one) => one[1].replaceAll("''", "'")); // As Herdr starts one on Windows.
+  const script = /^(python[\d.]*|node|bun|deno|ruby|uv)$/.test(bare(argv[0])) ? argv.findIndex((one, n) => n > 0 && !one.startsWith("-")) : 0;
   return argv.slice(Math.max(0, script));
 }
 
 /** What a program is called: as it says itself, as its process is named, as Herdr knows it. */
 function namesOf(terminal) {
   const names = [terminal?.report?.app, terminal?.foreground?.name, terminal?.program?.key, startedAs(terminal)[0]];
-  return names.filter(Boolean).map((name) => String(name).split("/").pop().toLowerCase());
+  return names.filter(Boolean).map(bare);
 }
 
 const CHORE = /^(acp|agents?|attach|auth|completion|config|console|cron|dashboard|db|debug|desktop|doctor|exec|export|gateway|github|help|import|insights|install|kanban|login|logout|logs|ls|mcp|memory|models?|pairing|plugins?|profiles?|providers?|run|serve|server|sessions?|setup|skills?|stats|status|tools?|trace|uninstall|update|upgrade|version|web|webhooks?|whoami)$/;

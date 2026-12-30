@@ -8,6 +8,12 @@ import { shell } from "./source.js";
 const PLACE = "data/quiet";
 const LARGEST = 5 * 1024 * 1024; // As base64 it has to fit through what Herdr hands over.
 
+const FETCH = { sh: `f=$1; case $f in "~/"*) f="$HOME/\${f#??}";; esac; [ -n "$2" ] && cd "$2"; [ "$(wc -c < "$f")" -le "$3" ] && base64 < "$f"`,
+  power: String.raw`if ($a[1]) { Set-Location -LiteralPath $a[1] }
+$file = Get-Item -LiteralPath (full $a[0]) -Force; if ($file -isnot [IO.FileInfo] -or $file.Length -gt [long]$a[2]) { exit 1 }
+$f = open $file.FullName; if (!$f) { exit 1 }
+$to = New-Object IO.MemoryStream; $f.CopyTo($to); say ([Convert]::ToBase64String($to.ToArray()))` };
+
 /** @type {Map<string, "coming" | "failed" | { path: string, width: number, height: number }>} */
 const known = new Map();
 let ready = null;
@@ -73,8 +79,7 @@ export function look(picture, on, folder, spot, cx) {
       await prepare();
       let data = picture.data;
       if (!data) {
-        const got = await shell(`f=$1; case $f in "~/"*) f="$HOME/\${f#??}";; esac; [ -n "$2" ] && cd "$2"; [ "$(wc -c < "$f")" -le "$3" ] && base64 < "$f"`,
-          [path, folder ?? "", String(LARGEST)], on);
+        const got = await shell(FETCH, [path, folder ?? "", String(LARGEST)], on);
         if (got.code !== 0 || !got.stdout) throw new Error("unreadable");
         data = got.stdout.replace(/\s+/g, "");
       }

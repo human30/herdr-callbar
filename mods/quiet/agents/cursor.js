@@ -7,11 +7,14 @@ import { fromDataUrl } from "../from-herdr-chat/parse.js";
 import { places, Rows } from "../source.js";
 import { inside, parsed, Talk } from "../talk.js";
 
-const FIND = `own=$(given "$1" CURSOR_CONFIG_DIR)
+const FIND = { sh: `own=$(given "$1" CURSOR_CONFIG_DIR)
 hash=$(printf '%s' "$2" | { md5sum 2>/dev/null || md5 -q; } | cut -c 1-32)
 { open_files "$1" | grep '/chats/.*/store\\.db$'
   for home in "$own" "$HOME/.cursor" "$HOME/.config/cursor"; do [ -n "$home" ] && ls -t "$home/chats/$hash"/*/store.db 2>/dev/null; done
-} | awk '!seen[$0]++' | head -n 8`;
+} | awk '!seen[$0]++' | head -n 8`,
+  power: String.raw`$bases = @((given 'CURSOR_CONFIG_DIR'), ($user + '/.cursor'), ($user + '/.config/cursor')) | Where-Object { $_ }
+$all = foreach ($one in $bases) { foreach ($folder in folders ($one + '/chats')) { within (folders $folder.FullName) 'store.db' } }
+newest $all 8 | ForEach-Object { say (fwd $_.FullName) }` };
 
 const LONG = 3000000;
 const open = (place, on, brief) => new Rows(place, on, ({ since, from, most }) => `with said as (select rowid as n, id, data from blobs where substr(data, 1, 1) = x'7B' and length(data) < ${LONG} and json_valid(cast(data as text))),

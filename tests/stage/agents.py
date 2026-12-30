@@ -6,10 +6,12 @@ writes, but nothing in it comes from a real conversation."""
 import hashlib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
 import time
+import urllib.parse
 
 ASKED = "How many lines does notes.md have?"
 THOUGHT = "Counting is enough here."
@@ -26,7 +28,7 @@ MADE = 1767225600.0  # Where nothing else says when.
 
 def lines(path, rows, apart=(",", ":")):
     os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "a", encoding="utf-8") as handle:
+    with open(path, "a", encoding="utf-8", newline="\n") as handle:
         handle.writelines(json.dumps(row, ensure_ascii=False, separators=apart) + "\n" for row in rows)
 
 
@@ -130,7 +132,7 @@ def muse(home, _work, began, more):
 
 
 def pi(home, work, began, more):
-    folder = f"{home}/.pi/agent/sessions/--{work.strip('/').replace('/', '-')}--"
+    folder = f"{home}/.pi/agent/sessions/--{re.sub(r"[/\\:]", "-", work.strip("/"))}--"
     name = time.strftime("%Y-%m-%dT%H-%M-%S-000Z", time.gmtime(began)) + "_s1.jsonl"
     n, rows = (9, []) if more else (0, [{"type": "session", "version": 3, "id": "s1", "timestamp": "2026-01-01T00:00:00.000Z", "cwd": work}])
 
@@ -362,7 +364,7 @@ def grok(home, work, began, more, pid):
         said("user_message_chunk", ASKED, modelId=MODEL, promptIndex=0), said("agent_thought_chunk", THOUGHT[:9]), said("agent_thought_chunk", THOUGHT[9:]),
         said("agent_message_chunk", FIRST[:5]), said("agent_message_chunk", FIRST[5:]), *did("c1", "run_terminal_command", RUN, CAME, exit_code=0),
         *did("c2", "write", {"file_path": f"{work}/count.txt", "content": "3\n"}, "Wrote file"), said("agent_message_chunk", ANSWER)]  # fmt: skip
-    lines(f"{home}/.grok/sessions/{work.replace('/', '%2F')}/s1/updates.jsonl", [*rows, row(over, "_x.ai/session/update")])
+    lines(f"{home}/.grok/sessions/{urllib.parse.quote(work, safe="")}/s1/updates.jsonl", [*rows, row(over, "_x.ai/session/update")])
     with open(f"{home}/.grok/active_sessions.json", "w") as handle:
         json.dump([{"session_id": "s0", "pid": 1, "cwd": "/elsewhere"}, {"session_id": "s1", "pid": pid, "cwd": work}], handle, indent=2)
 

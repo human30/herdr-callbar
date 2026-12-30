@@ -5,6 +5,7 @@ import { h_flex, v_flex, TextView } from "gpui-base";
 import { openOverlay } from "herdr";
 import { icon, mono, spinner, veil } from "./look.js";
 import { fit, look } from "./pictures.js";
+import { same } from "./source.js";
 import { extent, measure, split } from "./text.js";
 import { paint } from "./code.js";
 import { about, gather, kindOf, toolName } from "./changes.js";
@@ -250,7 +251,7 @@ export class Blocks {
   }
 
   /** A path as seen from the agent's folder. */
-  near(path) { return this.cwd && path.startsWith(`${this.cwd}/`) ? path.slice(this.cwd.length + 1) : path; }
+  near(path) { const { length } = this.cwd; return length && /[\\/]/.test(path[length] ?? "") && same(path.slice(0, length), this.cwd) ? path.slice(length + 1) : path; }
 
   plainBox(id, text, color, most) {
     const { t } = this;

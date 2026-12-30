@@ -4,14 +4,21 @@
 import { ask, born, Record, shell } from "../source.js";
 import { parsed, Talk } from "../talk.js";
 
-const FIND = `held=$(open_files "$1" | grep '/sessions/[^/]*/\\.state/session\\.lock$' | sort -u | head -n 1)
+const FIND = { sh: `held=$(open_files "$1" | grep '/sessions/[^/]*/\\.state/session\\.lock$' | sort -u | head -n 1)
 [ -n "$held" ] && { printf '%s\\n' "\${held%/.state/session.lock}/log/journal.jsonl"; exit 0; }
 home=$(given "$1" FREEHAND_HOME)
 began "$1"
 ls -td "\${home:-$HOME/.freehand}"/sessions/*/ 2>/dev/null | head -n 60 | while IFS= read -r dir; do
   [ -f "$dir/log/journal.jsonl" ] && grep -qF "\\"cwd\\": \\"$2\\"" "$dir/session.json" 2>/dev/null || continue
   printf '%s\\t%s\\n' "$(sed -n 's/.*"created": "\\([^"]*\\)".*/\\1/p' "$dir/session.json")" "\${dir%/}/log/journal.jsonl"
-done | head -n 6`;
+done | head -n 6`,
+  power: String.raw`$base = given 'FREEHAND_HOME'; if (!$base) { $base = $user + '/.freehand' }
+say $began
+$logs = newest (within (folders ($base + '/sessions')) 'log/journal.jsonl') 60
+$logs | ForEach-Object {
+  $about = text ($_.Directory.Parent.FullName + '/session.json')
+  if (same (field $about 'cwd') $a[1]) { (field $about 'created') + [char]9 + (fwd $_.FullName) }
+} | Select-Object -First 6 | ForEach-Object { say $_ }` };
 
 async function find(terminal) {
   const [first, ...rows] = await ask(terminal, FIND, terminal.foreground?.cwd ?? "");
@@ -19,9 +26,11 @@ async function find(terminal) {
   return rows.map((row) => row.split("\t")).map(([made, place]) => ({ place, sure: born(Date.parse(made.replace(/([+-]\d\d)(\d\d)$/, "$1:$2")), first) }));
 }
 
-const MOST = 300, LONG = 6500; // So many outputs are fetched at once, and so much of each.
-const OUTPUTS = `for file; do printf '\\036%s\\n' "$file"; head -c ${LONG} "$file" 2>/dev/null; done`;
-const PICTURES = `ls "$1" 2>/dev/null`;
+const MOST = 300, LONG = 6500; // So many outputs are read, and so much of each.
+const AT_ONCE = 100; // Windows takes no longer line of names than this.
+const OUTPUTS = { sh: `for file; do printf '\\036%s\\n' "$file"; head -c ${LONG} "$file" 2>/dev/null; done`,
+  power: `foreach ($file in $a) { say ([char]30 + $file + [char]10 + (text $file ${LONG}).Replace([string][char]13, '')) }` };
+const PICTURES = { sh: `ls "$1" 2>/dev/null`, power: `Get-ChildItem -LiteralPath $a[0] -File | ForEach-Object { say $_.Name }` };
 
 class Journal extends Record {
   async more() {
@@ -30,8 +39,11 @@ class Journal extends Record {
     const rows = lines.map(parsed);
     const files = rows.flatMap((row) => (row?.kind === "tool_result" && row.output ? [row.output] : [])).slice(-MOST);
     if (files.length) {
-      const found = await shell(OUTPUTS, files, this.on);
-      const texts = new Map(found.stdout.split("\x1e").slice(1).map((part) => [part.slice(0, part.indexOf("\n")), part.slice(part.indexOf("\n") + 1)]));
+      const texts = new Map();
+      for (let at = 0; at < files.length; at += AT_ONCE) {
+        const found = await shell(OUTPUTS, files.slice(at, at + AT_ONCE), this.on);
+        for (const part of found.stdout.split("\x1e").slice(1)) texts.set(part.slice(0, part.indexOf("\n")), part.slice(part.indexOf("\n") + 1));
+      }
       // The command stands above what it printed.
       for (const row of rows) if (row?.kind === "tool_result") row.text = (texts.get(row.output) ?? "").replace(/^\$ [^\n]*\n/, "").replace(/\uFFFD$/, "");
     }

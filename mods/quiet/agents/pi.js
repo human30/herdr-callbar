@@ -4,7 +4,7 @@
 import { ask, born } from "../source.js";
 import { inside, Retold } from "../talk.js";
 
-const FIND = `home=$(given "$1" PI_CODING_AGENT_DIR); home=\${home:-$HOME/.pi/agent}
+const FIND = { sh: `home=$(given "$1" PI_CODING_AGENT_DIR); home=\${home:-$HOME/.pi/agent}
 dir=$(given "$1" PI_CODING_AGENT_SESSION_DIR)
 [ -n "$dir" ] || dir=$(sed -n 's/.*"sessionDir"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$home/settings.json" 2>/dev/null | head -n 1)
 case "$dir" in "~"*) dir="$HOME\${dir#"~"}" ;; esac
@@ -12,7 +12,13 @@ began "$1"
 folder=$(printf '%s' "$2" | sed 's#^/##; s#[/\\\\:]#-#g')
 { ls -t "$home/sessions/--$folder--"/*.jsonl; [ -n "$dir" ] && ls -t "$dir"/*.jsonl | head -n 30; } 2>/dev/null | while IFS= read -r file; do
   head -n 1 "$file" | grep -qF "\\"cwd\\":\\"$2\\"" && printf '%s\\n' "$file"
-done | head -n 6`;
+done | head -n 6`,
+  power: String.raw`$base = given 'PI_CODING_AGENT_DIR'; if (!$base) { $base = $user + '/.pi/agent' }
+$dir = given 'PI_CODING_AGENT_SESSION_DIR'; if (!$dir) { $dir = field (text ($base + '/settings.json')) 'sessionDir' }
+say $began
+$places = @($base + '/sessions/--' + ($a[1] -replace '^[\\/]', '' -replace '[\\/:]', '-') + '--') + @(full $dir) | Where-Object { $_ }
+$logs = foreach ($one in $places) { newest (Get-ChildItem -LiteralPath $one -File -Filter '*.jsonl') 30 }
+$logs | Where-Object { same (field (first $_.FullName) 'cwd') $a[1] } | Select-Object -First 6 | ForEach-Object { say (fwd $_.FullName) }` };
 
 async function find(terminal) {
   const [began, ...files] = await ask(terminal, FIND, terminal.foreground?.cwd ?? "");

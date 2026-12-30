@@ -8,9 +8,9 @@
 - **통화**: 돌고 있는 코딩 에이전트와 **말로** 대화해요. 목소리는 ChatGPT 구독의 라이브 음성이 맡고, 이미 로그인해 둔 공식 Codex 프로그램을 거쳐요.
 - **테마**: 어두운 `quiet-night`와 밝은 `quiet-day`.
 
-Claude Code, Codex, Antigravity가 이 컴퓨터에 있든 herdr에 연결된 원격 기기에 있든 똑같이 써요. 통화는 herdr에 상태를 알리는 다른 에이전트와도 돼요.
+Claude Code, Codex, Antigravity, OpenCode, Muse Code, Pi, Freehand, Hermes, Cursor, GitHub Copilot, Grok, Kimi의 대화를 읽어요. 이 컴퓨터에 있든 herdr에 연결된 원격 기기에 있든 똑같아요 ([저마다 어떻게 확인했는지](#읽을-수-있는-에이전트)). 통화는 herdr에 상태를 알리는 에이전트라면 다 돼요.
 
-> 개인이 만든 비공식 프로젝트이고, 아직 실험 단계예요. Herdr, OpenAI, Anthropic, Google이 만들거나 보증하거나 후원하지 않았어요. ChatGPT와 Codex는 OpenAI, Claude는 Anthropic, Antigravity는 Google의 상표이고, 무엇과 함께 쓰는지 설명하려고만 적었어요.
+> 개인이 만든 비공식 프로젝트이고, 아직 실험 단계예요. Herdr, OpenAI, Anthropic, Google과 다른 에이전트를 만든 곳들이 만들거나 보증하거나 후원하지 않았어요. ChatGPT와 Codex는 OpenAI, Claude는 Anthropic, Antigravity는 Google의 상표이고 다른 이름도 저마다 만든 곳의 것이에요. 무엇과 함께 쓰는지 설명하려고만 적었어요.
 
 ![어두운 화면: 표가 들어 있는 대화](docs/quiet-dark-ko.png)
 
@@ -29,7 +29,7 @@ Claude Code, Codex, Antigravity가 이 컴퓨터에 있든 herdr에 연결된 �
 
 화면만 쓸 거면 Codex가 없어도 돼요.
 
-원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요.
+원격 기기에는 따로 깔 게 없어요. herdr에서 그 기기의 에이전트가 보이면 돼요. OpenCode, Hermes, Cursor는 대화를 데이터베이스에 담아 두어서 `sqlite3`나 Python 3이 있어야 하는데, 대개는 이미 있어요.
 
 ## 설치
 
@@ -80,6 +80,18 @@ herdr-app do layout.switch --name quiet
 
 대화는 에이전트가 스스로 남기는 기록을 읽어서 그려요. 읽기만 하고 고치지 않아요. 원격이면 herdr의 연결로 그 기기에서 읽어 오고, 다른 곳으로는 보내지 않아요.
 대화에 나온 그림은 herdr이 그릴 수 있게 `~/.config/herdr-app/data/quiet`에 복사했다가 일주일 뒤에 지워요.
+
+### 읽을 수 있는 에이전트
+
+| 에이전트 | 어떻게 확인했나 |
+|---|---|
+| OpenCode 1과 2, Grok, Kimi, Hermes | 리눅스에서 진짜 프로그램을 가짜 모델에 붙여 돌려 봤어요. 도는 동안 읽기, 말 보내기, 물어보는 것에 답하기까지 돼요 |
+| Freehand, Pi | 위와 같아요. 다만 이 둘은 허락을 묻지 않아요 |
+| Claude Code, Codex, Antigravity | 이 프로그램들이 남기는 모양대로 지어낸 대화로 해 봤어요 |
+| GitHub Copilot | 돌려 보지 못했어요. GitHub이 공개한 기록 형식을 보고 만들어서, 지어낸 대화로 해 봤어요 |
+| Muse Code, Cursor | 돌려 보지 못했어요. 이 기록을 읽는 공개 프로그램들이 알아낸 모양을 보고 만들어서, 지어낸 대화로 해 봤어요 |
+
+다른 에이전트는 터미널로 보여 줘요. 어느 대화가 열려 있는지 확실한 표시가 없으면, 터미널 화면에 보이는 말과 맞는 대화를 골라요. 맞는 게 없으면 못 찾았다고 말하고 터미널로 가는 단추를 보여 줘요.
 
 ## 통화하기
 
@@ -159,11 +171,11 @@ herdr-app do app.theme --name quiet-day
 ## 알아 둘 것
 
 - Codex의 실시간 음성은 아직 **실험 기능**이에요. Codex를 올린 뒤 갑자기 안 되면 이것부터 의심하세요.
-- 화면은 진짜 herdr-app 0.1.21(리눅스)에서, 통화는 가짜 ChatGPT와 흉내 낸 herdr로 시험했어요. 브라우저 탭으로 하는 통화는 Mac에서 진짜 구독으로도 됐어요. 창 없는 앱은 GitHub의 Mac에서 가짜 ChatGPT로만 해 봤어요. 진짜 에이전트의 기록과 진짜 원격 기기로는 아직 해 보지 않았어요.
-- 화면이 읽을 줄 아는 기록은 Claude Code, Codex, Antigravity 셋이에요. 다른 에이전트는 터미널로 보여 줘요. 이 셋도 기록의 모양이 바뀌면 대화가 안 보일 수 있고, 그때도 터미널은 그대로예요.
-- 긴 대화는 끝에서 3MB만 읽어요. 코드 블록은 끌어서 고르지 못하고 `복사` 단추로 복사해요.
+- 화면은 진짜 herdr-app 0.1.21(리눅스)에서 지어낸 대화와 [위에 적은](#읽을-수-있는-에이전트) 진짜 프로그램으로, 통화는 가짜 ChatGPT와 흉내 낸 herdr로 시험했어요. 브라우저 탭으로 하는 통화는 Mac에서 진짜 구독으로도 됐어요. 창 없는 앱은 GitHub의 Mac에서 가짜 ChatGPT로만 해 봤어요. 진짜 원격 기기로는 아직 해 보지 않았어요.
+- 에이전트가 기록을 남기는 모양이 바뀌면 대화가 안 보일 수 있어요. 그때도 터미널은 그대로예요.
+- 긴 대화는 끝부분만 읽어요. 파일이면 끝에서 3MB, 데이터베이스면 마지막 메시지 몇백 개예요. 코드 블록은 끌어서 고르지 못하고 `복사` 단추로 복사해요.
 - 여러 개를 고르거나 글을 써넣는 질문은 말로 답하지 못해요. 화면에서 직접 골라 주세요.
-- herdr에 상태를 알리지 않는 에이전트에게는 말을 전할 수 있지만, 언제 끝났는지 알 수 없어요.
+- OpenCode 1, Freehand, Cursor, 예전 Hermes는 herdr에 상태를 알리지 않아서 화면을 보고 알아내요. 통화로는 말을 전할 수 있지만 언제 끝났는지 알 수 없어요.
 - 브라우저 탭이 소리를 맡고 있을 때 그 탭을 닫으면 통화도 끊겨요.
 - 마이크를 거절했다면 **시스템 설정 > 개인정보 보호 및 보안 > 마이크**에서 Callbar를 켜세요. 앱의 소스가 바뀐 업데이트 뒤에는 macOS가 마이크를 한 번 더 물어요.
 
@@ -192,6 +204,8 @@ tests/stage/open "$(command -v herdr-app)" /tmp/stage dark ask ko  # 지어낸 �
 ```
 
 에이전트의 기록을 찾고 읽는 방법은 [herdr-chat](https://github.com/naruse/herdr-chat)과 [herdr-chat-plus](https://github.com/AIPIXZ/herdr-chat-plus)(MIT)에서 왔어요. 기록을 푸는 코드 한 파일은 조금 고쳐 [`mods/quiet/from-herdr-chat`](mods/quiet/from-herdr-chat)에 라이선스와 함께 두었어요. 화면과 아이콘은 새로 만들었고, 글꼴이나 다른 회사의 로고 파일은 넣지 않았어요.
+
+에이전트마다 작은 파일이 하나씩 [`mods/quiet/agents`](mods/quiet/agents)에 있고, 무엇을 담아야 하는지는 거기 [`index.js`](mods/quiet/agents/index.js)에 적혀 있어요. Muse Code와 Cursor CLI가 기록을 남기는 모양은 [shepherd](https://github.com/finik/shepherd), [doubleagent](https://github.com/seanthegeek/doubleagent), [txcript](https://crates.io/crates/txcript), [agento11y](https://github.com/grafana/agento11y)를 읽고 배웠고, 코드는 가져오지 않았어요.
 
 Codex를 다루는 코드는 [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp)에서 가져왔어요. 말이 끝났는지 기다리는 시간처럼 통화를 다듬는 방법은 [Hermes Agent](https://github.com/NousResearch/hermes-agent)(MIT)를 읽고 배웠고, 코드는 가져오지 않았어요.
 

@@ -47,22 +47,28 @@ register("data:text/javascript," + encodeURIComponent(hooks));
 
 const { STAGE } = process.env;
 const stage = JSON.parse(readFileSync(join(STAGE, "world.json"), "utf8"));
+const known = JSON.parse(readFileSync(join(STAGE, "agents.json"), "utf8"));
 const PROGRAM = { claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
 const terminals = stage.terminals.map((t) => ({ ...t, program: PROGRAM[t.argv[0]] ? { key: t.argv[0], name: PROGRAM[t.argv[0]] } : null, report: t.status }));
+// The other agents work in homes of their own. Two of them tell Herdr how they are doing.
+terminals.push(...known.map((one) => ({
+  address: `more/${one.name}`, argv: one.argv, title: one.title, report: null, status: null, records: {}, program: null, home: one.home,
+  labels: { "herdr.space": "more", "herdr.tab": `more-${one.name}` }, foreground: { pid: one.pid, name: one.argv[0].split("/").pop(), argv: one.argv, cwd: one.cwd } })));
 const agents = terminals.filter((t) => t.program).map((t) => ({
   address: t.address, program: t.program, title: t.title, status: t.status.state, focused: t.address === "t1",
   space: t.labels["herdr.space"], tab: t.labels["herdr.tab"], since: t.status_ms }));
 const world = globalThis.world = {
-  told: [], ran: [], screens: { ...stage.screens }, refuse: "", focus: "t1",
+  told: [], ran: [], kept: {}, screens: { ...stage.screens }, refuse: "", focus: "t1",
   terminals: () => terminals, agents: () => agents.map((a) => ({ ...a, focused: a.address === world.focus })),
-  spaces: () => [], panes: () => terminals.map((t) => ({ terminal: t.address, tab: t.labels["herdr.tab"], cwd: t.foreground.cwd })),
+  spaces: () => [], panes: () => terminals.map((t) => ({ terminal: t.address, tab: t.labels["herdr.tab"], cwd: t.foreground.cwd, focused: t.address === world.focus })),
+  shared: (name) => world.kept[name], setShared: (name, value) => { world.kept[name] = value; },
   focused: () => ({ terminal: world.focus, tab: terminals.find((t) => t.address === world.focus)?.labels["herdr.tab"] }),
   layout: () => ({ id: "root", children: [{ id: "view", active: "page" }] }), window: () => ({ platform: "macos", visible: true }),
   theme: () => new Proxy({}, { get: () => "#112233" }), settings: () => ({}), checking: () => false, props: () => ({}),
   run: (...a) => { world.ran.push(a); }, home: () => join(STAGE, "home"), appHome: () => join(STAGE, "app"),
   nextCommand: () => new Promise(() => {}), openOverlay: (o) => { world.ran.push(o); return "o"; }, closeOverlay() {}, placement: () => null,
   exec: (command, args, { on } = {}) => new Promise((done) => {
-    const child = spawn(command, args, { env: { ...process.env, HOME: on ? join(STAGE, "machines", on) : join(STAGE, "home") } });
+    const child = spawn(command, args, { env: { ...process.env, HOME: on === "more" ? join(STAGE, "agents", world.at) : on ? join(STAGE, "machines", on) : join(STAGE, "home") } });
     const out = [], bad = [];
     child.stdout.on("data", (d) => out.push(d)); child.stderr.on("data", (d) => bad.push(d));
     child.on("close", (code) => done({ code, stdout: Buffer.concat(out).toString(), stderr: Buffer.concat(bad).toString() }));
@@ -85,8 +91,12 @@ const mod = (name) => import(new URL(`../mods/quiet/${name}`, import.meta.url));
 const { split, cells, measure } = await mod("text.js");
 const { paint } = await mod("code.js");
 const { about, compare, gather, planOf, toolName } = await mod("changes.js");
-const { questionOn } = await mod("screen.js");
-const { locate, agentKind, machineOf, Record } = await mod("source.js");
+const { asked, listOn, questionOn } = await mod("screen.js");
+const { machineOf, Record } = await mod("source.js");
+const { agentOf } = await mod("agents/index.js");
+const { everyone } = await mod("look.js");
+const { watch } = await mod("states.js");
+const { Talk } = await mod("talk.js");
 const { sizeOf, fit } = await mod("pictures.js");
 const { Chat } = await mod("chat.js");
 const { Page } = await mod("page.js");
@@ -158,20 +168,146 @@ test("changes of every agent's own tools", () => {
 test("the question on a screen reads as in the helper", () => {
   const { screens, read } = JSON.parse(readFileSync(join(STAGE, "screens.json"), "utf8"));
   screens.forEach((screen, n) => {
-    const { options, pointed, yesNo } = questionOn(screen);
-    assert.deepEqual({ options: options.map((o) => [o.key, o.text]), pointed, yesNo }, read[n], screen);
+    const { text, options, pointed, yesNo } = questionOn(screen);
+    assert.deepEqual({ text, options: options.map((o) => [o.key, o.text]), pointed, yesNo }, read[n], screen);
   });
   assert.notEqual(questionOn(screens[0]).mark, questionOn(screens[0].replace("rm -rf build", "rm -rf /")).mark);
   assert.equal(questionOn(`12s\n${screens[0]}`).mark, questionOn(`13s\n${screens[0]}`).mark);
 });
 
 test("each agent's own record is found, here and on another machine", async () => {
-  for (const [address, kind, part] of [["t1", "claude", ".claude/projects"], ["t3", "codex", "rollout-"], ["t6", "agy", "transcript_full"], ["vps/t4", "claude", "machines/vps/.claude"]]) {
-    assert.equal(agentKind(terminal(address)), kind);
-    assert.ok((await locate(terminal(address), kind)).includes(part), address);
+  for (const [address, key, part] of [["t1", "claude", ".claude/projects"], ["t3", "codex", "rollout-"], ["t6", "agy", "transcript_full"], ["vps/t4", "claude", "machines/vps/.claude"]]) {
+    const agent = agentOf(terminal(address)), [found] = await agent.find(terminal(address));
+    assert.equal(agent.key, key);
+    assert.ok(found.sure && found.place.includes(part), address);
   }
-  assert.equal(agentKind(terminal("t5")), null);
+  assert.equal(agentOf(terminal("t5")), null);
   assert.equal(machineOf("vps/t4"), "vps");
+});
+
+// The same conversation, kept by each in its own way.
+const TALK = { ASKED: "How many lines does notes.md have?", FIRST: "Let me count them.", THANKS: "Thanks, that is all.", WELCOME: "You are welcome." };
+const NAMES = { opencode: "opencode", opencode2: "opencode", muse: "muse", pi: "pi", freehand: "freehand", hermes: "hermes", cursor: "cursor", copilot: "copilot", grok: "grok", kimi: "kimi" };
+
+test("a conversation reads the same, whichever agent kept it, and goes on as it grows", async () => {
+  const chats = [];
+  for (const { name } of known) {
+    const chat = new Chat(world.focus = `more/${name}`);
+    world.at = name;
+    world.screens[chat.address] = `${TALK.ASKED}\n${TALK.FIRST}\nIt has 3 lines.`;
+    chats.push(chat);
+    await chat.refresh(cx);
+    assert.equal(agentOf(terminal(chat.address)).key, NAMES[name], name);
+    assert.deepEqual([chat.state, chat.trouble, chat.log?.model], ["ready", "", "made-up-1"], name);
+    const blocks = chat.blocks().filter((b) => b.event !== "completed"), wrote = name !== "freehand"; // Its one tool is a shell.
+    assert.deepEqual(blocks.map((b) => b.kind), ["user", "work", "assistant", "work", "assistant", ...(wrote ? ["changes"] : [])], name);
+    assert.deepEqual([blocks[0].text, blocks[2].text, blocks[4].text.includes("| notes.md | 3 |")], [TALK.ASKED, TALK.FIRST, true], name);
+    assert.equal(blocks[1].thoughts[0].text, "Counting is enough here.", name);
+    const [ran] = blocks[3].items;
+    assert.deepEqual([about(ran), String(ran.result?.text ?? ran.result).trim(), ran.error, blocks[3].items.length], ["wc -l notes.md", "3 notes.md", false, wrote ? 2 : 1], name);
+    if (wrote) assert.deepEqual(blocks[5].files.map((f) => [f.path.split("/").pop(), f.added, f.removed]), [["count.txt", 1, 0]], name);
+  }
+  execFileSync("python3", [fileURLToPath(new URL("stage/agents.py", import.meta.url)), STAGE, "more"]);
+  for (const chat of chats) {
+    world.at = chat.address.slice(5); world.focus = chat.address;
+    await chat.refresh(cx);
+    assert.deepEqual(chat.log.entries.filter((e) => e.kind === "user" || e.kind === "assistant").map((e) => e.text).slice(-2), [TALK.THANKS, TALK.WELCOME], chat.address);
+    assert.equal(chat.log.entries.filter((e) => e.kind === "user").length, 2, `${chat.address}: nothing twice, nothing that was taken back`);
+  }
+  const { blocks } = chats.find((chat) => chat.address === "more/copilot"), [first] = blocks.call(chats.find((chat) => chat.address === "more/copilot"));
+  assert.equal(first.images.length, 1, "a picture that is kept apart from its message");
+});
+
+test("where nothing says which conversation is open, the words on the screen do", async () => {
+  world.at = "cursor"; world.focus = "more/cursor";
+  const chat = new Chat("more/cursor"), shown = world.screens["more/cursor"];
+  world.screens["more/cursor"] = "Another conversation altogether.";
+  await chat.refresh(cx);
+  assert.equal(chat.state, "none");
+  world.screens["more/cursor"] = shown;
+  chat.lookedAt = 0;
+  await chat.refresh(cx);
+  assert.equal(chat.state, "ready");
+});
+
+test("an agent that tells Herdr nothing is there too, and its screen says how it is doing", async () => {
+  world.kept = {}; world.focus = "t1";
+  const one = () => everyone().find((a) => a.address === "more/freehand");
+  assert.deepEqual([one().untold, one().status, one().program.name], [true, "idle", "Freehand"]);
+  assert.ok(!everyone().some((a) => a.address === "more/kimi"), "one that would tell isn't there until it does");
+  world.screens["more/freehand"] = "● Running…  5s · ↓ 6 tokens · esc to interrupt";
+  await watch(everyone());
+  assert.equal(one().status, "working");
+  world.screens["more/freehand"] = "› Ask anything";
+  await watch(everyone());
+  assert.equal(one().status, "done", "it ended while nobody looked");
+  const { foreground } = terminal("more/freehand"), { argv } = foreground;
+  foreground.argv = [...argv, "login"];
+  assert.equal(one(), undefined, "a program at a chore holds no conversation");
+  foreground.argv = argv;
+  const chat = new Chat(world.focus = "more/freehand");
+  world.at = "freehand"; world.told = [];
+  await chat.refresh(cx);
+  assert.equal(one().status, "idle");
+  world.screens["more/freehand"] = "esc to interrupt";
+  await chat.refresh(cx);
+  await chat.stop();
+  assert.deepEqual([chat.status, world.told], ["working", [["keys", "more/freehand", "esc"]]]);
+  terminal("more/cursor").title = "Waiting for you";
+  await watch(everyone());
+  assert.equal(everyone().find((a) => a.address === "more/cursor").status, "blocked");
+  terminal("more/cursor").title = "Ready";
+});
+
+const OPENCODE = ["  ┃", "  ┃  △ Permission required", "  ┃    # Shell command", "  ┃", "  ┃  $ rm -rf build", "  ┃", "  ┃   Allow once   Allow always   Reject  ctrl+f fullscreen  ⇆ select  enter confirm", "  ┃"].join("\n");
+const GROK = ["     ◆ Running the build", "  ┃", "  ┃  ›  Clean the build", "  ┃  │ rm -rf build", "  ┃  ←/→ widen/narrow scope · e edit pattern", "  ┃", "  ┃  1 (○) Always allow: rm", "  ┃  3 (●) Yes, proceed", "  ┃  4 (○) No, reject (type to add feedback)",
+  "  ┃    (○) Yes, and don't ask again for anything", "  ┃", "  1/4:select  │  Ctrl+c:cancel"].join("\n");
+const KIMI = ["  Thought for 1s", "─".repeat(60), "  question", "  ? Which drink?", "   → [1] Green tea", "         Light and grassy", "     [2] Coffee", "         Strong", "     [3] Other", "   ↑↓ select  1-3 / ↵ choose  esc cancel", "─".repeat(60)].join("\n");
+
+test("the questions of agents that ask in their own way", () => {
+  const by = (name) => agentOf(terminal(`more/${name}`));
+  const shell = asked(OPENCODE, by("opencode"), "permission");
+  assert.deepEqual([shell.text, shell.options.map((o) => o.text)], ["# Shell command\n$ rm -rf build", ["Allow once", "Allow always", "Reject"]]);
+  const clean = asked(GROK, by("grok"), "permission");
+  assert.deepEqual([clean.text, clean.options.map((o) => [o.key, o.text])], ["Clean the build\nrm -rf build", [["1", "Always allow: rm"], ["3", "Yes, proceed"], ["4", "No, reject (type to add feedback)"]]]);
+  const drink = asked(KIMI, by("kimi"), "question");
+  assert.deepEqual([drink.text, drink.options.map((o) => o.text), drink.pointed, drink.list], ["question\n? Which drink?", ["Green tea", "Coffee", "Other"], "1", true]);
+  assert.equal(listOn("› Ask anything · / commands\n  ↑↓ history"), null);
+});
+
+test("what was picked is told apart from the words around it", () => {
+  const talk = new Talk();
+  const picked = ['{"answers":{"Which drink?":"Coffee","With?":["Milk","Sugar"]}}', 'User has answered your questions: "Which drink?"="Coffee", "With?"="Milk". Go on.', "Neither"].map((text, n) => {
+    talk.asks(`q${n}`, { question: "Which drink?", options: ["Tea", "Coffee"] });
+    talk.answered(`q${n}`, text);
+    return talk.entries.at(-1).answer;
+  });
+  assert.deepEqual(picked, ["Coffee, Milk, Sugar", "Coffee, Milk", "Neither"]);
+});
+
+test("an answer goes in the way the agent takes it", async () => {
+  world.at = "opencode"; world.focus = "more/opencode"; world.told = [];
+  const chat = new Chat("more/opencode");
+  world.screens["more/opencode"] = OPENCODE;
+  await chat.refresh(cx);
+  world.after = () => { world.screens["more/opencode"] = "△ Reject permission\nenter confirm"; };
+  await chat.answer("3", cx);
+  assert.deepEqual([world.told, chat.trouble], [[["keys", "more/opencode", "esc"], ["keys", "more/opencode", "enter"]], ""], "a no needs no reason");
+  world.told = [];
+  world.screens["more/opencode"] = OPENCODE;
+  await chat.refresh(cx);
+  world.after = () => { world.screens["more/opencode"] = ""; };
+  await chat.answer("2", cx);
+  assert.deepEqual(world.told, [["keys", "more/opencode", "right", "enter"]]);
+  // A list without numbers: down to the choice, and enter only once the pointer is seen there.
+  world.told = [];
+  chat.question = null;
+  world.screens["more/opencode"] = `△ Permission required\n${KIMI}`;
+  await chat.refresh(cx);
+  world.after = (_what, [, key]) => { world.screens["more/opencode"] = key === "enter" ? "" : `△ Permission required\n${KIMI.replace("→ [1]", "  [1]").replace("  [3]", "→ [3]")}`; };
+  await chat.answer("3", cx);
+  assert.deepEqual([world.told, chat.trouble], [[["keys", "more/opencode", "down", "down"], ["keys", "more/opencode", "enter"]], ""]);
+  world.after = null; world.at = undefined; world.focus = "t1";
 });
 
 test("a record is read by whole lines, however it grows", async () => {
@@ -315,7 +451,7 @@ test("sizes of pictures", () => {
 
 test("every word is there in both languages, and every icon", () => {
   const folder = fileURLToPath(new URL("../mods/quiet/", import.meta.url));
-  const code = readdirSync(folder).filter((n) => n.endsWith(".js")).map((n) => readFileSync(folder + n, "utf8")).join("\n");
+  const code = readdirSync(folder, { recursive: true }).map(String).filter((n) => n.endsWith(".js")).map((n) => readFileSync(folder + n, "utf8")).join("\n");
   const words = readFileSync(folder + "words.js", "utf8");
   const keys = (from, to) => [...words.slice(words.indexOf(from), words.indexOf(to)).matchAll(/(?:^\s*|[{,]\s*)(\w+): "/gm)].map((m) => m[1]).sort();
   const ko = keys("const KO", "const EN"), en = keys("const EN", "const words");

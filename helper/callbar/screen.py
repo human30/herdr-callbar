@@ -21,10 +21,12 @@ _CHROME = re.compile(
     r"press (?:enter|esc)\b|↑/↓|tab to ",
     re.I,
 )
-_OPTION = re.compile(r"^\s*(?:[❯›>*●○◉◯→]\s*)?(\d)[.)]\s+(\S.*)$")
-_POINTED = re.compile(r"^\s*[❯›>*●◉→]\s*\d[.)]")
+_OPTION = re.compile(r"^\s*(?:[❯›>*●○◉◯→▶▸]\s*)?(\d)[.)]\s+(\S.*)$")
+_POINTED = re.compile(r"^\s*[❯›>*●◉→▶▸]\s*\d[.)]")
 _CLOCK = re.compile(r"\b(?:\d+m ?)?\d+(?:\.\d+)?s\b|\b\d+:\d\d(?::\d\d)?\b")
 _YES_NO = re.compile(r"[\[(]\s*y(?:es)?\s*/\s*n(?:o)?\s*[\])]", re.I)
+_RULE = re.compile(r"^\s*[╭┌]?[─━]{20,}[╮┐]?\s*$")
+_BAR = re.compile(r"^\s*┃")
 
 
 def _plain(line: str) -> str:
@@ -95,6 +97,10 @@ class Question:
         return bare(still) + "|" + "|".join(self.options.values())
 
 
+def _said(lines: list[str]) -> list[str]:
+    return [line.strip() for line in lines if line.strip() and not _CHROME.search(line)]
+
+
 def question_on(text: str, kind: str = "", said: str = "") -> Question:
     lines = [_plain(line) for line in text.splitlines()]
     last: Optional[int] = None
@@ -121,7 +127,12 @@ def question_on(text: str, kind: str = "", said: str = "") -> Question:
             at -= 1
         if "1" not in options:
             options, pointed, first = {}, "", len(lines)
-    above = [line.strip() for line in lines[:first] if line.strip() and not _CHROME.search(line)]
+    above = _said(lines[:first])
+    if options:  # A dialog is opened by a rule, or has a bar beside it. What it asks stands within.
+        shown = text.splitlines()
+        ends = (lambda line: not _BAR.match(line)) if _BAR.match(shown[first]) else _RULE.match
+        rule = next((at for at in range(first - 1, -1, -1) if ends(shown[at])), -1)
+        above = _said(lines[rule + 1:first]) or above
     asked = "\n".join(above[-8:])
     if said and bare(said) not in bare(asked):
         asked = f"{said}\n{asked}".strip()

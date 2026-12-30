@@ -1,8 +1,9 @@
 // The sidebar: projects, and in each its conversations with how they are doing.
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { agents, spaces, panes, props, run, window, openOverlay, closeOverlay, setAgentOrder, knownAgents, pickFolder, focused, settings } from "herdr";
-import { colors, icon, pressable, programIcon, spinner, statusColor, target, titleOf, veil } from "./look.js";
+import { spaces, panes, props, run, window, openOverlay, closeOverlay, setAgentOrder, knownAgents, pickFolder, focused, settings } from "herdr";
+import { colors, everyone, icon, pressable, programIcon, spinner, statusColor, target, titleOf, veil } from "./look.js";
+import { watch } from "./states.js";
 import { say, ago } from "./words.js";
 
 const zoom = () => Number(settings().zoom) || 1;
@@ -20,12 +21,13 @@ export class Brand {
 export class Side {
   constructor(cx) {
     this.folded = new Set();
+    cx.timer.every(4000, (cx) => { if (window()?.visible) cx.spawn(() => watch(everyone())); });
     cx.timer.every(30000, (cx) => { if (window()?.visible) cx.notify(); }); // "3 minutes ago" goes on.
   }
 
   render(_cx) {
-    const t = colors(), all = agents(), here = target(), every = spaces();
-    setAgentOrder(every.flatMap((space) => all.filter((a) => a.space === space.id).map((a) => a.address)));
+    const t = colors(), all = everyone(), here = target(), every = spaces();
+    setAgentOrder(every.flatMap((space) => all.filter((a) => a.space === space.id && !a.untold).map((a) => a.address)));
     return v_flex().size_full().min_h(0).bg(t.chrome)
       .child(this.fresh(t))
       .child(v_flex().id("projects").flex_1().min_h(0).px(8).pb(12).overflow_y_scrollbar()
@@ -68,7 +70,7 @@ export class Side {
     const loud = status === "blocked" || status === "done" || on;
     return h_flex().id(`chat-${agent.address}`).h(34).px(10).gap(9).items_center().rounded(8).cursor_pointer()
       .when(on, (el) => el.bg(t.selected)).when(!on, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => run("agent.focus", { terminal: agent.address }))
+      .on_click(() => run(agent.untold ? "pane.focus" : "agent.focus", { terminal: agent.address }))
       .child(programIcon(t, agent.program, 16))
       .child(div().flex_1().min_w(0).truncate().text_size(13.5).text_color(loud ? t.foreground : t.muted)
         .when(status === "done" || status === "blocked", (el) => el.font_medium()).child(titleOf(agent)))

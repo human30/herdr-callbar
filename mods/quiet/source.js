@@ -1,6 +1,5 @@
-// Finds the record an agent keeps of its conversation and reads it as it grows, on this computer or
-// on the machine the agent runs on. How each agent's record is found was worked out by
-// naruse/herdr-chat and AIPIXZ/herdr-chat-plus (MIT: from-herdr-chat/LICENSE).
+// Reads the record an agent keeps of its conversation as it grows, on this computer or on the machine
+// the agent runs on. Where each agent keeps it stands in agents/.
 import { exec } from "herdr";
 import { Buffer } from "buffer";
 
@@ -13,51 +12,45 @@ export const machineOf = (address) => (address?.includes("/") ? address.slice(0,
 
 export const shell = (script, args, on) => exec("sh", ["-c", script, "sh", ...args], { on });
 
-export function agentKind(terminal) {
-  const first = terminal?.argv?.[0]?.split("/").pop() ?? "";
-  const what = `${terminal?.report?.app ?? ""} ${terminal?.foreground?.name ?? ""} ${terminal?.program?.key ?? ""} ${first}`.toLowerCase();
-  return what.includes("claude") ? "claude" : what.includes("codex") ? "codex" : /\b(agy|antigravity)\b/.test(what) ? "agy" : null;
-}
+// Asks a database one thing: sql <file> <statement>. Every Mac has sqlite3, and most else has Python.
+const SQL = `sql() { if command -v sqlite3 >/dev/null 2>&1; then sqlite3 -batch -init /dev/null -readonly -cmd '.timeout 3000' "$1" "$2"
+elif command -v python3 >/dev/null 2>&1; then PYTHONIOENCODING=utf-8 python3 -I -X utf8 -c 'import sqlite3, sys, urllib.parse
+base = sqlite3.connect("file:" + urllib.parse.quote(sys.argv[1]) + "?mode=ro", uri=True, timeout=3)
+for row in base.execute(sys.argv[2]): print("" if row[0] is None else row[0])' "$1" "$2"
+else echo "sqlite3 or python3 is needed to read this conversation" >&2; return 4; fi; }
+`;
 
-const FAMILY = `kids=$(pgrep -P "$1" 2>/dev/null | tr '\\n' ' ')
+// $1 is the program in the terminal. An agent may run in a child of it.
+const HELP = `kids=$(pgrep -P "$1" 2>/dev/null | tr '\\n' ' ')
 grand=$(for k in $kids; do pgrep -P "$k" 2>/dev/null; done | tr '\\n' ' ')
 open_files() { for p in "$1" $kids $grand; do
   { lsof -nP -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p'; ls -l "/proc/$p/fd" 2>/dev/null | sed 's/.* -> //'; }
 done; }
+now=$(date +%s)
+# When a process began, in seconds since 1970: right to a second or two.
+began() { ps -o etime= -p "$1" 2>/dev/null | tr -d ' ' | awk -F: -v now="$now" '{ days = 0; first = $1
+  if (split($1, part, "-") == 2) { days = part[1]; first = part[2] }
+  print now - (days * 86400 + (NF == 3 ? first * 3600 + $2 * 60 + $3 : first * 60 + $2)) }'; }
+# One setting the agent was started with.
+given() { { tr '\\0' '\\n' < "/proc/$1/environ" || ps eww -o command= -p "$1" | tr ' ' '\\n'; } 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
 `;
 
-const FIND = {
-  // ~/.claude/sessions/<pid>.json names the session that is running now.
-  claude: `for p in "$1" $kids; do
-  f="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}/sessions/$p.json"
-  [ -f "$f" ] || continue
-  id=$(sed -n 's/.*"sessionId"[[:space:]]*:[[:space:]]*"\\([^"]*\\)".*/\\1/p' "$f")
-  [ -n "$id" ] || continue
-  log=$(ls "\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/"$id".jsonl 2>/dev/null | head -1)
-  [ -n "$log" ] && echo "$log" && exit 0
-done`,
-  // Codex keeps its own record open. With two open, neither is surely the one on the screen.
-  codex: `found=$(open_files "$1" | grep '/sessions/.*rollout-.*\\.jsonl$' | sort -u)
-[ "$(printf '%s\\n' "$found" | grep -c .)" = 1 ] && printf '%s\\n' "$found"`,
-  agy: `ids=$(ps -o args= -p "$1" $(for k in $kids $grand; do echo "-p $k"; done) 2>/dev/null | grep -Eo -- '--conversation[= ][0-9a-fA-F-]{36}' | grep -Eo '[0-9a-fA-F-]{36}')
-[ -n "$ids" ] || ids=$(open_files "$1" | grep -Eo '/antigravity-cli/(presence|conversations|brain)/[0-9a-fA-F-]{36}' | grep -Eo '[0-9a-fA-F-]{36}$' | sort -u)
-best=""
-for id in $ids; do for name in transcript_full transcript; do
-  log="$HOME/.gemini/antigravity-cli/brain/$id/.system_generated/logs/$name.jsonl"
-  [ -f "$log" ] || continue
-  head -n 1 "$log" 2>/dev/null | grep -q '"USER_INPUT"' || break
-  if [ -z "$best" ] || [ "$log" -nt "$best" ]; then best="$log"; fi
-  break
-done; done
-[ -n "$best" ] && printf '%s\\n' "$best"`,
-};
-
-export async function locate(terminal, kind) {
+/** The lines a script prints about the program in a terminal, on that terminal's machine. */
+export async function ask(terminal, script, ...args) {
   const pid = terminal?.foreground?.pid;
-  if (!pid || !FIND[kind]) return null;
-  const found = await shell(FAMILY + FIND[kind], [String(pid)], machineOf(terminal.address));
-  return found.stdout.trim().split("\n")[0] || null;
+  if (!pid) return [];
+  const found = await shell(SQL + HELP + script, [String(pid), ...args], machineOf(terminal.address));
+  if (found.code === 4) throw new Error(found.stderr.trim());
+  return found.stdout.split("\n").filter(Boolean);
 }
+
+/** Where the record may be, the likeliest first: `{ place, sure }`. A script puts "! " before a place
+ * that needs no proof. Any other is taken once its words are seen on the terminal's screen. */
+export const places = async (terminal, script, ...args) => (await ask(terminal, script, ...args))
+  .map((line) => (line.startsWith("! ") ? { place: line.slice(2), sure: true } : { place: line, sure: false }));
+
+/** Whether a conversation began together with its program: `at` in ms, `began` in s as `began` tells it. */
+export const born = (at, began) => at > Number(began) * 1000 - 3000 && at < Number(began) * 1000 + 8000;
 
 // The first line says where the piece starts and how long the record is. A piece always starts with a
 // line: half a line may start with half a letter, and then its bytes can't be counted here.
@@ -70,9 +63,10 @@ echo "$o $s"
 tail -c +$((o + 1)) "$1" | head -c "$4"`;
 
 export class Record {
-  constructor(file, on) {
+  constructor(file, on, tail = TAIL) {
     this.file = file;
     this.on = on;
+    this.tail = tail;
     this.at = -1; // How far it has been read, in bytes.
     this.skip = false; // It stands inside a line that was too long: go on with the next one.
     this.cut = false; // The conversation started before what was read.
@@ -84,7 +78,7 @@ export class Record {
     const lines = [];
     let piece = PIECE;
     for (let turn = 0; turn < 40; turn++) {
-      const found = await shell(READ, [this.file, String(this.at), String(TAIL), String(piece), this.skip ? "1" : "0"], this.on);
+      const found = await shell(READ, [this.file, String(this.at), String(this.tail), String(piece), this.skip ? "1" : "0"], this.on);
       if (found.code !== 0) throw new Error(found.stderr.trim().split("\n").pop() || `sh ${found.code}`);
       const first = found.stdout.indexOf("\n");
       const [from, size] = found.stdout.slice(0, first).split(" ").map(Number);
@@ -108,5 +102,55 @@ export class Record {
       if (from + piece >= size) break;
     }
     return lines;
+  }
+}
+
+/** What stands in a text, as SQL writes it. */
+export const quote = (text) => `'${String(text).replace(/'/g, "''")}'`;
+
+/** A conversation kept in a database. `about({ since, from, most })` gives the SQL for the rows that
+ * changed, one JSON object to a row, each with its `key` first. The very first object says how far
+ * this goes: `{ head, at, from, rows, cut }`. */
+export class Rows {
+  constructor(file, on, about, { most = 300, back = 2000 } = {}) {
+    this.file = file;
+    this.on = on;
+    this.about = about;
+    this.most = most; // How many messages are read, from the end.
+    this.back = back; // A row may be stamped a moment before it can be seen, so the last ones are read twice.
+    this.at = 0; // How far it has been read, as the database counts.
+    this.from = null; // Where the first message that was read stands.
+    this.keys = new Set();
+    this.cut = false;
+    this.anew = false;
+  }
+
+  async more() {
+    const first = this.from === null;
+    const { lines, head } = await this.read(first);
+    if (!head) return [];
+    for (const line of lines) { const key = /^\{"key":"([^"]*)"/.exec(line)?.[1]; if (key) this.keys.add(key); }
+    // What was taken back is gone from the database. Then all of it is read again.
+    const missing = this.keys.size - head.rows;
+    if (first) { this.missing = missing; this.from = head.from ?? 0; this.cut = Boolean(head.cut); }
+    else if (missing !== this.missing) this.anew = true;
+    this.at = Math.max(this.at, head.at ?? 0);
+    return lines;
+  }
+
+  async read(first) {
+    for (;;) {
+      let wrong = "";
+      try {
+        const found = await shell(`${SQL}sql "$1" "$2"`, [this.file, this.about({ since: Math.max(0, this.at - this.back), from: this.from, most: this.most })], this.on);
+        const lines = found.stdout.split("\n").filter(Boolean);
+        if (found.code !== 0) wrong = found.stderr.trim().split("\n").pop() || `sql ${found.code}`;
+        else if (!lines.length) return { lines, head: null };
+        else { JSON.parse(lines.at(-1)); return { lines, head: JSON.parse(lines[0]) }; }
+      } catch (error) { wrong = error instanceof Error ? error.message : String(error); }
+      // It may have been too much to hand over at once.
+      if (!first || this.most < 8) throw new Error(wrong);
+      this.most = Math.floor(this.most / 4);
+    }
   }
 }

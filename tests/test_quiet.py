@@ -22,6 +22,8 @@ SCREENS = [
     "Which one?\n│ > 1) Blue   │\n│   2) Green  │\n│ enter to select │",
     "Steps so far:\n 1. looked\n 2. found\n\nNow what?\n › 1. Go on\n   2. Stop",
     "It said 3. nothing",
+    "Before that\n" + "─" * 40 + "\n▶ Run this command?\n$ make\n▶ 1. Approve once\n  2. Reject",
+    "  ┃  Said before\n\n  ┃  Which one?\n  ┃\n  ┃  1. Blue\n  ┃     Like the sky\n  ┃  2. Green\n  ┃  ↑↓ select  enter submit",
     "",
 ]
 
@@ -32,6 +34,10 @@ class Page(unittest.TestCase):
         stage = tempfile.mkdtemp(prefix="quiet-stage-")
         self.addCleanup(shutil.rmtree, stage, True)
         subprocess.run([sys.executable, os.path.join(HERE, "stage", "set.py"), stage, "ask"], check=True)
+        subprocess.run([sys.executable, os.path.join(HERE, "stage", "agents.py"), stage], check=True)
+        with open(os.path.join(stage, "agents.json"), encoding="utf-8") as handle:
+            for one in json.load(handle):
+                self.addCleanup(os.kill, one["pid"], signal.SIGKILL)
         with open(os.path.join(stage, "world.json"), encoding="utf-8") as handle:
             terminals = json.load(handle)["terminals"]
         for one in terminals:
@@ -40,7 +46,7 @@ class Page(unittest.TestCase):
         read = [question_on(screen) for screen in SCREENS]
         with open(os.path.join(stage, "screens.json"), "w", encoding="utf-8") as handle:
             json.dump({"screens": SCREENS, "read": [
-                {"options": [list(pair) for pair in q.options.items()], "pointed": q.pointed, "yesNo": q.yes_no} for q in read
+                {"text": q.text, "options": [list(pair) for pair in q.options.items()], "pointed": q.pointed, "yesNo": q.yes_no} for q in read
             ]}, handle)  # fmt: skip
         done = subprocess.run(["node", "--test", "--test-reporter=spec", os.path.join(HERE, "page.mjs")],
                               env={**os.environ, "STAGE": stage}, capture_output=True, timeout=120)  # fmt: skip

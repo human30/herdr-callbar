@@ -1,0 +1,17 @@
+// Antigravity names its conversation as it is started, or by what it holds open.
+import { Transcript } from "../from-herdr-chat/parse.js";
+import { places } from "../source.js";
+
+const FIND = `ids=$(ps -o args= -p "$1" $(for k in $kids $grand; do echo "-p $k"; done) 2>/dev/null | grep -Eo -- '--conversation[= ][0-9a-fA-F-]{36}' | grep -Eo '[0-9a-fA-F-]{36}')
+[ -n "$ids" ] || ids=$(open_files "$1" | grep -Eo '/antigravity-cli/(presence|conversations|brain)/[0-9a-fA-F-]{36}' | grep -Eo '[0-9a-fA-F-]{36}$' | sort -u)
+best=""
+for id in $ids; do for name in transcript_full transcript; do
+  log="$HOME/.gemini/antigravity-cli/brain/$id/.system_generated/logs/$name.jsonl"
+  [ -f "$log" ] || continue
+  head -n 1 "$log" 2>/dev/null | grep -q '"USER_INPUT"' || break
+  if [ -z "$best" ] || [ "$log" -nt "$best" ]; then best="$log"; fi
+  break
+done; done
+[ -n "$best" ] && printf '! %s\\n' "$best"`;
+
+export default { key: "agy", name: "Antigravity", known: /^(agy|antigravity)$/, find: (terminal) => places(terminal, FIND), log: () => new Transcript("agy") };

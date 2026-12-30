@@ -1,11 +1,13 @@
 // One conversation: its record read as it grows, what was sent and has not shown up there yet, and
 // the question it stopped at.
-import { hc, agents } from "herdr";
-import { Transcript } from "./from-herdr-chat/parse.js";
-import { agentKind, locate, machineOf, Record } from "./source.js";
+import { hc } from "herdr";
+import { agentOf, open } from "./agents/index.js";
+import { machineOf } from "./source.js";
+import { onScreen } from "./talk.js";
 import { gather } from "./changes.js";
-import { questionOn } from "./screen.js";
-import { terminalOf } from "./look.js";
+import { asked } from "./screen.js";
+import { everyone, terminalOf } from "./look.js";
+import { note } from "./states.js";
 import { say } from "./words.js";
 
 const bare = (text) => text.replace(/\s+/g, " ").trim();
@@ -35,9 +37,10 @@ export class Chat {
     this.paints = new Map(); // Code that has its colors.
     this.readAt = 0;
     this.lookedAt = 0;
+    this.doubted = 0;
   }
 
-  get agent() { return agents().find((a) => a.address === this.address) ?? null; }
+  get agent() { return everyone().find((a) => a.address === this.address) ?? null; }
   get status() { return this.agent?.status ?? null; }
   get busy() { return this.status === "working" || this.waiting.length > 0; }
 
@@ -62,7 +65,7 @@ export class Chat {
 
   async look() {
     const terminal = terminalOf(this.address);
-    const kind = agentKind(terminal);
+    const kind = agentOf(terminal);
     const before = this.state;
     if (!terminal || (!kind && !this.agent)) { this.state = "shell"; return before !== this.state; }
     if (!kind) { this.state = "unknown"; return before !== this.state; }
@@ -70,12 +73,12 @@ export class Chat {
     // Another conversation can take over in the same terminal, so the record is looked up again.
     if (!this.record || pid !== this.pid || Date.now() - this.lookedAt > 6000) {
       this.lookedAt = Date.now();
-      let file = null;
-      try { file = await locate(terminal, kind); } catch (error) { return this.fail(error); }
-      if (file && file !== this.record?.file) {
-        this.pid = pid;
-        this.begin(file, kind);
-      } else if (!file && !this.record) {
+      let place = null;
+      try { place = await this.find(terminal, kind); } catch (error) { return this.fail(error); }
+      if (place) this.pid = pid;
+      if (place && (place !== this.place || kind !== this.kind)) {
+        this.begin(place, kind);
+      } else if (!place && !this.record) {
         this.state = "none";
         return before !== this.state;
       }
@@ -83,20 +86,50 @@ export class Chat {
     let lines;
     try {
       lines = await this.record.more();
-      if (this.record.anew) { this.begin(this.record.file, kind); lines = await this.record.more(); }
+      if (this.record.anew) { this.begin(this.place, kind); lines = await this.record.more(); }
     } catch (error) { return this.fail(error); }
+    const revision = this.log.revision;
     for (const line of lines) this.log.feed(line);
     const waited = this.waiting.length;
     this.settle();
     const failed = this.trouble && this.unread;
     if (failed) { this.trouble = ""; this.unread = false; }
     this.state = "ready";
-    return lines.length > 0 || before !== this.state || waited !== this.waiting.length || Boolean(failed);
+    // A database gives its last rows twice, so it is the conversation that says whether it changed.
+    const grown = this.log.rows ? revision !== this.log.revision : lines.length > 0;
+    return grown || before !== this.state || waited !== this.waiting.length || Boolean(failed);
   }
 
-  begin(file, kind) {
-    this.record = new Record(file, this.on);
-    this.log = new Transcript(kind);
+  /** The record of the conversation that is open. Where an agent leaves no sure sign of which one that
+   * is, it is the one whose words stand on the terminal's screen. */
+  async find(terminal, kind) {
+    const found = await kind.find(terminal);
+    if (!found.length || found[0].sure && found.length === 1) return found[0]?.place ?? null;
+    const now = kind === this.kind && this.record ? this.place : null;
+    const screen = await this.read(200);
+    if (now && (onScreen(this.log, screen) || Date.now() - this.doubted < 30000)) return now;
+    this.doubted = Date.now();
+    let best = null, most = 0;
+    for (const { place } of found) {
+      if (place === now) continue;
+      const log = kind.log();
+      try { for (const line of await open(kind, place, this.on, true).more()) log.feed(line); } catch { continue; }
+      const seen = onScreen(log, screen);
+      if (seen > most) { best = place; most = seen; }
+    }
+    return best ?? now ?? found.find((one) => one.sure)?.place ?? null;
+  }
+
+  begin(place, kind) {
+    this.place = place;
+    this.kind = kind;
+    this.record = open(kind, place, this.on);
+    this.log = kind.log();
+  }
+
+  /** What stands on the terminal's screen, and so many lines above it. */
+  async read(above = 0) {
+    return String((await core(["read", "--json", "--lines", String(above), "--", this.address])).text ?? "");
   }
 
   fail(error) {
@@ -119,39 +152,51 @@ export class Chat {
 
   async ask() {
     if (this.pressing) return false;
+    const terminal = terminalOf(this.address), kind = agentOf(terminal);
+    let screen = null, turned = false;
+    if (this.agent?.untold) { // It doesn't say how it is doing. Its screen does.
+      try { screen = await this.read(); } catch { return false; }
+      turned = note(this.address, kind.state(screen, terminal.title ?? ""), true);
+    }
     if (this.status !== "blocked") {
       const had = this.question;
       this.question = null;
-      return Boolean(had);
+      return Boolean(had) || turned;
     }
-    let screen;
-    try { screen = (await core(["read", "--json", "--lines", "0", "--", this.address])).text ?? ""; } catch { return false; }
-    const found = questionOn(String(screen), terminalOf(this.address)?.report?.kind ?? "");
+    if (screen === null) try { screen = await this.read(); } catch { return false; }
+    const last = this.log?.entries.at(-1); // One that doesn't say what it waits for may have asked in its record.
+    const found = asked(screen, kind, terminal?.report?.kind || (last?.kind === "question" && !last.answered ? "question" : ""));
     const same = this.question?.mark === found.mark;
     if (!same) this.question = found;
-    return !same;
+    return !same || turned;
   }
 
   /** Presses an answer, but only if the question is still the one that was shown. A screen takes a
-   * moment to change, so enter follows only where the digit is seen to have moved the pointer. */
+   * moment to change, so enter follows only where the pointer is seen to have moved there. */
   async answer(key, cx) {
-    const shown = this.question;
+    const shown = this.question, choice = shown?.options.find((one) => one.key === key) ?? null;
     if (!shown || this.pressing) return;
     this.pressing = true;
     this.question = null;
     this.trouble = "";
     cx.notify();
-    const read = async () => questionOn(String((await core(["read", "--json", "--lines", "0", "--", this.address])).text ?? ""), shown.kind);
+    const kind = agentOf(terminalOf(this.address));
+    let screen = "";
+    const read = async () => asked(screen = await this.read(), kind, shown.kind);
+    const press = (...keys) => core(["keys", "--json", "--", this.address, ...keys]);
+    const over = () => (this.agent?.untold ? kind.state(screen, terminalOf(this.address)?.title ?? "") : this.status) !== "blocked";
     try {
       const now = await read();
       if (now.mark !== shown.mark) { this.question = now; this.trouble = say("changedAsk"); return; }
-      await core(["keys", "--json", "--", this.address, key]);
+      const steps = shown.list ? Number(key) - Number(now.pointed) : 0;
+      if (!shown.list) await press(...(choice?.keys ?? [key]));
+      else await press(...(steps ? Array(Math.abs(steps)).fill(steps > 0 ? "down" : "up") : ["enter"]));
       for (const wait of [800, 1600]) {
         await cx.sleep(wait);
-        if (this.status !== "blocked") return;
         const here = await read();
-        if (here.mark !== shown.mark) return;
-        if (here.pointed === key) await core(["keys", "--json", "--", this.address, "enter"]);
+        if (choice?.then?.[0].test(screen)) { await press(choice.then[1]); return; }
+        if (over() || here.mark !== shown.mark) return;
+        if (here.pointed === key && !choice?.keys && !(shown.list && !steps)) await press("enter");
       }
       this.question = shown;
       this.trouble = say("stuck");
@@ -176,6 +221,12 @@ export class Chat {
 
   async stop() {
     try {
+      const { agent } = this, kind = agentOf(terminalOf(this.address));
+      if (agent?.untold) { // For such a one hc would press ctrl+c, which closes some.
+        await core(["keys", "--json", "--", this.address, ...(kind.stop ?? ["esc"])]);
+        this.readAt = 0;
+        return;
+      }
       const { outcome } = await core(["interrupt", "--json", "--timeout", "6", "--", this.address]);
       if (outcome === "still_working") this.trouble = say("notStopped");
     } catch (error) { this.trouble = say("notSent", error instanceof Error ? error.message : ""); }
@@ -212,7 +263,7 @@ export class Chat {
       if (entry.kind === "notice" && entry.event === "completed") end();
       out.push(entry);
     }
-    if (this.status !== "working") end();
+    if (this.status !== "working" && this.status !== "blocked") end();
     this.madeFor = this.log;
     this.madeAt = `${entries.length}:${this.log?.revision}:${this.status}`;
     return (this.made = out);

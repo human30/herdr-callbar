@@ -1,7 +1,7 @@
 // Finds and reads the records of made-up agents as on a machine with Windows. See test_windows.py.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
@@ -113,6 +113,17 @@ test("a record is read from where it was left, a long one from its end", async (
   writeFileSync(file, "{}\n");
   assert.deepEqual([await whole.more(), whole.anew], [["{}"], true]);
   await assert.rejects(new Record(`${file}.none`, "pc").more(), /gone/);
+  // Which one is the latest is known while the agent still has it open.
+  const folder = join(world.at.home, "logs"), wait = () => new Promise((done) => setTimeout(done, 1100));
+  mkdirSync(folder);
+  const held = openSync(join(folder, "held"), "a");
+  await wait();
+  writeFileSync(join(folder, "left"), "{}");
+  await wait();
+  writeSync(held, "{}\n");
+  const latest = await shell({ sh: "", power: "newest (Get-ChildItem -LiteralPath $a[0]) 2 | ForEach-Object { say $_.Name }" }, [folder], "pc");
+  closeSync(held);
+  assert.equal(latest.stdout, "held\nleft\n");
 });
 
 test("each way to ask a database gives the same", async (t) => {

@@ -9,8 +9,8 @@ const PLACE = "data/quiet";
 const LARGEST = 5 * 1024 * 1024; // As base64 it has to fit through what Herdr hands over.
 
 const FETCH = { sh: `f=$1; case $f in "~/"*) f="$HOME/\${f#??}";; esac; [ -n "$2" ] && cd "$2"; [ "$(wc -c < "$f")" -le "$3" ] && base64 < "$f"`,
-  power: String.raw`if ($a[1]) { Set-Location -LiteralPath $a[1] }
-$file = Get-Item -LiteralPath (full $a[0]) -Force; if ($file -isnot [IO.FileInfo] -or $file.Length -gt [long]$a[2]) { exit 1 }
+  power: String.raw`$path = full $a[0]; if ($a[1]) { $path = [IO.Path]::Combine($a[1], $path) }
+$file = Get-Item -LiteralPath $path -Force; if ($file -isnot [IO.FileInfo] -or $file.Length -gt [long]$a[2]) { exit 1 }
 $f = open $file.FullName; if (!$f) { exit 1 }
 $to = New-Object IO.MemoryStream; $f.CopyTo($to); say ([Convert]::ToBase64String($to.ToArray()))` };
 

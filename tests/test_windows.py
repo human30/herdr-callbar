@@ -122,7 +122,8 @@ class Windows(unittest.TestCase):
         node = shutil.which("node")
         env = {**os.environ, "STAGE": path, "POWERSHELL": SHELL, "PYTHON": sys.executable, "MORE": __file__}
         done = subprocess.run([node, "--test", "--test-reporter=spec", os.path.join(HERE, "windows.mjs")], env=env, capture_output=True, timeout=400)
-        print(done.stdout.decode()) if os.environ.get('LOUD') else None
+        if os.environ.get("LOUD"):
+            print(done.stdout.decode("utf-8", "replace"))
         self.assertEqual(done.returncode, 0, done.stdout.decode("utf-8", "replace")[-8000:] + done.stderr.decode("utf-8", "replace")[-2000:])
 
     def end(self, pid):

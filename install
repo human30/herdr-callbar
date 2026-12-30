@@ -63,7 +63,7 @@ def install():
     changed = 0
     for source, place in plan():
         fresh = read(os.path.join(HERE, source))
-        if source.endswith("/lang.js"):
+        if os.path.basename(source) == "lang.js":
             fresh = fresh.replace(b'const lang = "ko";', language)
         # Herdr reloads a mod whenever one of its files is written, so equal ones are left alone.
         if read(place) == fresh:

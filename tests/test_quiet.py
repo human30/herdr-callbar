@@ -37,7 +37,8 @@ class Page(unittest.TestCase):
         subprocess.run([sys.executable, os.path.join(HERE, "stage", "agents.py"), stage], check=True)
         with open(os.path.join(stage, "agents.json"), encoding="utf-8") as handle:
             for one in json.load(handle):
-                self.addCleanup(os.kill, one["pid"], signal.SIGKILL)
+                for pid in [one["pid"], *one.get("servers", [])]:
+                    self.addCleanup(os.kill, pid, signal.SIGKILL)
         with open(os.path.join(stage, "world.json"), encoding="utf-8") as handle:
             terminals = json.load(handle)["terminals"]
         for one in terminals:

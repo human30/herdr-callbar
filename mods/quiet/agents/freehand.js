@@ -80,7 +80,7 @@ class Log extends Talk {
 }
 
 export default {
-  key: "freehand", name: "Freehand", known: /^freehand$/, find, log: () => new Log(),
+  key: "freehand", name: "Freehand", run: ["freehand"], known: /^freehand$/, find, log: () => new Log(),
   open: (place, on, brief) => new Journal(place, on, ...(brief ? [150 * 1024] : [])),
   stop: ["esc"],
   state: (screen) => (/↑↓ move · enter select|enter to (select|confirm)/i.test(screen) ? "blocked" : /\besc to interrupt/.test(screen) ? "working" : "idle"),

@@ -65,4 +65,4 @@ class Log extends Talk {
   shelled(one) { this.result(one.command_id, one.visible_output, { exit: one.exit_code ?? null }); }
 }
 
-export default { key: "muse", name: "Muse Code", known: /^muse(-code|-bin.*)?$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };
+export default { key: "muse", name: "Muse Code", run: ["muse"], known: /^muse(-code|-bin.*)?$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };

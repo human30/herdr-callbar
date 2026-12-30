@@ -9,6 +9,7 @@
 //   question  reads the choices on its screen, where they are not a list with numbers
 //   state     how it is doing, from its screen and title, for one that doesn't tell Herdr. `stop` are
 //             the keys that stop such a one
+//   run       how it is started, for one that Herdr has no way to start
 import { Record } from "../source.js";
 import agy from "./antigravity.js";
 import claude from "./claude.js";
@@ -24,6 +25,9 @@ import opencode from "./opencode.js";
 import pi from "./pi.js";
 
 const AGENTS = [claude, codex, agy, opencode, muse, pi, freehand, hermes, cursor, copilot, grok, kimi];
+/** How an agent is drawn in a list, for those that Herdr doesn't know by itself. */
+export const programOf = ({ key, name }) => ({ key, name, icon: key === "freehand" ? null : `icons/${key}.svg`, tint: true });
+export const starters = AGENTS.filter((agent) => agent.run).map((agent) => ({ ...programOf(agent), run: agent.run }));
 const BRIEF = 150 * 1024;
 
 /** What was started, and with what. A script stands after what runs it. */

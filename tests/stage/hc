@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """A made-up herdr-core to try the mods on: what `hc` answers, from the world in $STAGE/world.json.
 
-It keeps no terminals. The app gets the list of them, their status and their labels; `exec --on` runs
-here, in that machine's own folder $STAGE/machines/<name>; what is sent and pressed is written to
-$STAGE/told.jsonl.
+It keeps no terminals. The app gets the list of them, their status and their labels, and can add one,
+label one and end one, on paper; `exec --on` runs here, in that machine's own folder
+$STAGE/machines/<name>; what is sent and pressed is written to $STAGE/told.jsonl. A machine that has no
+terminals stands in the world under "machines", with its state and how long it takes to answer.
 """
 
 import base64
@@ -16,6 +17,7 @@ import threading
 import time
 
 STAGE = os.environ["STAGE"]
+AGENTS = ("claude", "codex", "agy", "opencode", "muse", "hermes", "pi")
 
 
 def world():
@@ -28,6 +30,42 @@ def world():
     raise SystemExit("world.json is broken")
 
 
+def change(turn):
+    now = world()
+    turn(now["terminals"])
+    path = os.path.join(STAGE, "world.json")
+    with open(path + ".new", "w", encoding="utf-8") as handle:
+        json.dump(now, handle, ensure_ascii=False, indent=1)
+    os.replace(path + ".new", path)
+
+
+def start(params):
+    on, argv, cwd = params.get("on"), params.get("argv") or ["zsh"], params.get("cwd") or os.environ["HOME"]
+    address = f"{on}/" * bool(on) + f"t{time.time_ns() // 1000000 % 1000000}"
+    name = next((a for a in argv if a in AGENTS), "zsh")
+    change(lambda all: all.append({
+        "address": address, "argv": argv, "name": None, "parent": None, "state": "live", "cols": 100, "rows": 40, "pid": 1, "keep": True,
+        "labels": params.get("labels") or {}, "title": "", "status_ms": int(time.time() * 1000),
+        "status": {"state": "idle", "app": name} if name in AGENTS else None,
+        "foreground": {"pid": 1, "name": name, "argv": [name], "cwd": cwd}}))  # fmt: skip
+    return {"address": address}
+
+
+def label(params):
+    def turn(all):
+        for one in all:
+            if one["address"] == params["terminal"]:
+                one["labels"] = {k: v for k, v in {**one["labels"], **params["labels"]}.items() if v}
+
+    change(turn)
+    return {}
+
+
+def end(params):
+    change(lambda all: all.__setitem__(slice(None), [t for t in all if t["address"] != params["terminal"]]))
+    return {}
+
+
 def tell(**what):
     with open(os.path.join(STAGE, "told.jsonl"), "a", encoding="utf-8") as handle:
         handle.write(json.dumps(what, ensure_ascii=False) + "\n")
@@ -35,7 +73,8 @@ def tell(**what):
 
 def machines():
     names = sorted({t["address"].split("/")[0] for t in world()["terminals"] if "/" in t["address"]})
-    return {"machines": [{"name": n, "id": n, "host": n, "state": "connected", "connected": True} for n in names]}
+    kept = {n: {"name": n, "state": "connected"} for n in names} | {m["name"]: m for m in world().get("machines", [])}
+    return {"machines": [{"id": m["name"], "host": m["name"], "connected": m["state"] == "connected", **m} for m in kept.values()]}
 
 
 def terminal(address):
@@ -102,7 +141,10 @@ def connect():
             result = {"channel": channels, "terminal": terminal(params.get("terminal")) or {}}
         elif what == "terminal.run":
             tell(run=params)
-            result = {"address": "t99"}
+            result = start(params)
+        elif what in ("terminal.label", "terminal.kill"):
+            tell(**{what.split(".")[1]: params})
+            result = (label if what == "terminal.label" else end)(params)
         frame(0, 0, json.dumps({"jsonrpc": "2.0", "id": ask["id"], "result": result}).encode())
 
 
@@ -115,7 +157,9 @@ def main(args):
         on = args[args.index("--on") + 1] if "--on" in args else None
         home = os.path.join(STAGE, "machines", on) if on else os.environ["HOME"]
         command = args[args.index("--") + 1 :]
-        done = subprocess.run(command, cwd=home, env={**os.environ, "HOME": home}, capture_output=True)
+        time.sleep(next((m.get("slow", 0) for m in world().get("machines", []) if m["name"] == on), 0))
+        more = {"HOME": home, "PATH": f"{home}/bin:/usr/bin:/bin"} if on else {}
+        done = subprocess.run(command, cwd=home, env={**os.environ, **more}, capture_output=True)
         text = {k: base64.b64encode(getattr(done, k)).decode() for k in ("stdout", "stderr")}
         return print(json.dumps({"code": done.returncode, **text}))
     if args[:2] == ["machine", "ls"]:

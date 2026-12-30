@@ -66,7 +66,7 @@ export class Side {
     return v_flex().flex_none().pt(14)
       .child(h_flex().id(`project-${space.id}`).h(26).px(10).gap(6).items_center().rounded(7).cursor_pointer()
         .on_click((_e, cx) => { if (shut) this.folded.delete(space.id); else this.folded.add(space.id); cx.notify(); })
-        .on_mouse_down("right", () => { openOverlay({ mod: "menu", kind: "popup", props: { tab: "space", target: { id: space.id } } }); })
+        .on_mouse_down("right", () => { openOverlay({ mod: "menu", kind: "popup", width: 200, props: { tab: "space", target: { id: space.id } } }); })
         .child(div().min_w(0).truncate().text_size(12).font_medium().text_color(t.muted).child(space.name))
         .when(Boolean(space.machine), (el) => el.child(h_flex().flex_none().h(17).px(6).gap(4).items_center().rounded(5).bg(t.raised)
           .child(icon("machine", 10, t.muted)).child(div().text_size(10.5).text_color(t.muted).child(space.machine))))

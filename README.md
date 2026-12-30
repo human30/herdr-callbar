@@ -27,7 +27,7 @@ The pictures are the real herdr-app (on Linux) with made-up conversations. Fonts
 - macOS or Linux. For calls without a browser window on a Mac, Apple's developer tools as well. If you use `git` or Homebrew you most likely have them; if not, run `xcode-select --install`.
 - For calls only: Codex. Install it with `npm install -g @openai/codex` and sign in **with ChatGPT** in `codex login` (tested with 0.180.0).
 
-Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set. OpenCode, Hermes and Cursor keep their conversations in a database, so for those it needs `sqlite3` or Python 3, which most machines have. A machine with Windows needs neither: there the PowerShell that Windows brings along does it all.
+Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set. OpenCode, Hermes and Cursor keep their conversations in a database, so for those it needs `sqlite3` or Python 3, which most machines have. A machine with Windows needs neither: there the PowerShell that Windows brings along does it all. That part was tried on Windows with made-up conversations, not with real agents yet.
 
 ## Install
 

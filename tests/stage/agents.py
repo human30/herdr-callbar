@@ -132,7 +132,8 @@ def muse(home, _work, began, more):
 
 
 def pi(home, work, began, more):
-    folder = f"{home}/.pi/agent/sessions/--{re.sub(r"[/\\:]", "-", work.strip("/"))}--"
+    named = re.sub(r"[/\\:]", "-", work.strip("/"))
+    folder = f"{home}/.pi/agent/sessions/--{named}--"
     name = time.strftime("%Y-%m-%dT%H-%M-%S-000Z", time.gmtime(began)) + "_s1.jsonl"
     n, rows = (9, []) if more else (0, [{"type": "session", "version": 3, "id": "s1", "timestamp": "2026-01-01T00:00:00.000Z", "cwd": work}])
 
@@ -364,7 +365,7 @@ def grok(home, work, began, more, pid):
         said("user_message_chunk", ASKED, modelId=MODEL, promptIndex=0), said("agent_thought_chunk", THOUGHT[:9]), said("agent_thought_chunk", THOUGHT[9:]),
         said("agent_message_chunk", FIRST[:5]), said("agent_message_chunk", FIRST[5:]), *did("c1", "run_terminal_command", RUN, CAME, exit_code=0),
         *did("c2", "write", {"file_path": f"{work}/count.txt", "content": "3\n"}, "Wrote file"), said("agent_message_chunk", ANSWER)]  # fmt: skip
-    lines(f"{home}/.grok/sessions/{urllib.parse.quote(work, safe="")}/s1/updates.jsonl", [*rows, row(over, "_x.ai/session/update")])
+    lines(f"{home}/.grok/sessions/{urllib.parse.quote(work, safe='')}/s1/updates.jsonl", [*rows, row(over, "_x.ai/session/update")])
     with open(f"{home}/.grok/active_sessions.json", "w") as handle:
         json.dump([{"session_id": "s0", "pid": 1, "cwd": "/elsewhere"}, {"session_id": "s1", "pid": pid, "cwd": work}], handle, indent=2)
 

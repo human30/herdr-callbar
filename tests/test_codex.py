@@ -38,6 +38,10 @@ class Whole(unittest.TestCase):
         self.fake = FakeChatGPT()
         self.addCleanup(self.fake.close)
         self.agents = Agents(self.folder)
+        prior = os.environ.get("CODEX_HOME")
+        self.addCleanup(
+            lambda: os.environ.__setitem__("CODEX_HOME", prior) if prior is not None else os.environ.pop("CODEX_HOME", None)
+        )
         os.environ["CODEX_HOME"] = self.fake.codex_home(os.path.join(self.folder, "codex"))
         config = {"codex": find_codex(), "language": "ko"}
         self.engine = engines.build("chatgpt", config, os.path.join(self.folder, "empty"))

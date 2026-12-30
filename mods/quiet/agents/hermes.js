@@ -10,13 +10,16 @@ const FIND = `began=$(began "$1"); open=; homes=
 said() { sed -n 's/.*"session_id": *"\\([^"]*\\)".*/\\1/p' "$1" | head -n 1; }
 for p in "$1" $kids $grand; do
   note=$(given "$p" HERMES_TUI_ACTIVE_SESSION_FILE); home=$(given "$p" HERMES_HOME)
-  [ -n "$home" ] && homes="$homes$home
+  [ -d "$home" ] && homes="$homes$home
 "
   [ -z "$open" ] && [ -f "$note" ] && open=$(said "$note")
 done
-if [ -z "$open" ] && ps -o comm= -p "$1" $(for p in $kids $grand; do echo "-p $p"; done) | grep -Eq '(^|/)node$'; then
-  for note in "\${TMPDIR:-/tmp}"/hermes-tui-active-session-*.json; do # Its settings can't be read, but there may be one note only.
-    [ -f "$note" ] && [ "$(stat -c %Y "$note" 2>/dev/null || stat -f %m "$note")" -ge "$((began - 3))" ] && open="$open $(said "$note")"
+if [ -z "$open" ] && ps -ww -o comm= -p "$1" $(for p in $kids $grand; do echo "-p $p"; done) 2>/dev/null | grep -Eq '(^|/)node$'; then
+  tmp=\${TMPDIR:-$(getconf DARWIN_USER_TEMP_DIR 2>/dev/null || echo /tmp)}; tmp=\${tmp%/}
+  for note in "$tmp"/hermes-tui-active-session-*.json; do # Its settings can't be read, but there may be one note only.
+    [ -f "$note" ] && [ "$(stat -c %Y "$note" 2>/dev/null || stat -f %m "$note")" -ge "$((began - 3))" ] || continue
+    got=$(said "$note"); [ -n "$got" ] || continue
+    case "$open " in *" $got "*) ;; *) open="$open $got" ;; esac
   done
   case "$open" in " "*" "*) open= ;; esac
 fi
@@ -25,7 +28,7 @@ named() { [ "$1" = default ] && echo "$root" || echo "$root/profiles/$1"; }
 homes=$({ open_files "$1" | sed -n 's#/state\\.db$##p'; [ -n "$2" ] && named "$2"; printf '%s' "$homes"
   name=$(head -n 1 "$root/active_profile"); [ -n "$name" ] && named "$name"
   echo "$root"; for one in "$root"/profiles/*; do echo "$one"; done; } 2>/dev/null | awk '!seen[$0]++')
-echo "$began $(date -r "$began" +%Y%m%d_%H%M%S 2>/dev/null || date -d "@$began" +%Y%m%d_%H%M%S)"
+echo "\${began:-0} $(date -r "\${began:-0}" +%Y%m%d_%H%M%S 2>/dev/null || date -d "@\${began:-0}" +%Y%m%d_%H%M%S)"
 [ -n "$open" ] || open=$(printf '%s\\n' "$homes" | while IFS= read -r home; do awk -v RS='}' -v ours=" $1 $kids $grand " '
   /"session_id"/ { id = pid = $0; sub(/.*"session_id": *"/, "", id); sub(/".*/, "", id); sub(/.*"pid": */, "", pid); sub(/[^0-9].*/, "", pid)
     if (index(ours, " " pid " ")) print id }' "$home/runtime/active_sessions.json" 2>/dev/null; done | tail -n 1)

@@ -274,9 +274,12 @@ def codex(home, work, began, more):
 SERVERS = []
 
 
-def sleeper(*args, **more):
+def sleeper(*args, extra_env=None, **more):
     """A process that stands for an agent. It is no program of the system, as macOS shows nothing of what those were started with."""
-    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **more).pid
+    env = {k: v for k, v in os.environ.items() if k not in ("CODEX_HOME", "HERMES_HOME", "HERMES_TUI_ACTIVE_SESSION_FILE")}
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env, **more).pid
 
 
 def cursor(home, work, _began, more):
@@ -427,7 +430,7 @@ def main(root, more):
             open(f"{home}/{held}", "w").close()
         # A sleeping program stands for the agent, and holds open what the agent would.
         with open(f"{home}/{held}" if held else os.devnull) as handle:
-            pid = sleeper(stdin=handle, env={**os.environ, **({"HERMES_TUI_ACTIVE_SESSION_FILE": f"{home}/open-session.json"} if name == "hermes_tui" else {})})
+            pid = sleeper(stdin=handle, extra_env={"HERMES_TUI_ACTIVE_SESSION_FILE": f"{home}/open-session.json"} if name == "hermes_tui" else None)
         began = time.time()
         made(home, work, began, False, *([pid] if name in BY_PROCESS else []))
         known.append({"name": name, "home": home, "cwd": work, "pid": pid, "began": began, "argv": argv, "title": title})

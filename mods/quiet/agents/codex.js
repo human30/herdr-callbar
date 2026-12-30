@@ -5,13 +5,13 @@ import { Transcript } from "../from-herdr-chat/parse.js";
 import { ask, born } from "../source.js";
 
 const FIND = `own= # The server may be a child of the terminal that was first.
-for p in "$1" $kids $grand; do case "$(ps -o args= -p "$p" 2>/dev/null) " in *" app-server "*) ;; *) own="$own $p" ;; esac; done
+for p in "$1" $kids $grand; do case "$(ps -ww -o args= -p "$p" 2>/dev/null) " in *" app-server "*) ;; *) own="$own $p" ;; esac; done
 records() { grep '/sessions/.*rollout-.*\\.jsonl$' | sort -u; }
 found=$(files_of $own | records)
 if [ -n "$found" ]; then echo own; else
-  home=$(given "$1" CODEX_HOME); home=\${home:-$HOME/.codex}
-  began "$1"
-  server=$(sed -n 's/^{"pid":\\([0-9]*\\).*/\\1/p' "$home/app-server-daemon/daemon.pid" 2>/dev/null)
+  home=$(given "$1" CODEX_HOME); [ -d "$home" ] || home=$HOME/.codex
+  at=$(began "$1"); echo "\${at:-0}"
+  server=$(sed -n 's/.*"pid": *\\([0-9][0-9]*\\).*/\\1/p' "$home/app-server-daemon/daemon.pid" 2>/dev/null | head -n 1)
   [ -n "$server" ] && found=$(files_of "$server" | records)
   [ -n "$found" ] || found=$(ls -t "$home"/sessions/*/*/*/rollout-*.jsonl 2>/dev/null | head -n 12)
 fi

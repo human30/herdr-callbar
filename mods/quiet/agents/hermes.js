@@ -1,27 +1,66 @@
 // The Hermes CLI keeps every conversation in one database, a row to a message. Rows are not removed: one
-// that was taken back or summed up is marked. Older versions don't tell Herdr how they are doing.
+// that was taken back or summed up is marked. Since version 1 it is not the program in the terminal that
+// writes there but Hermes's gateway, and that program notes which conversation it has open: the one with
+// --tui in a file by itself, the other in a list. Older versions don't tell Herdr how they are doing.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
 import { ask, born, quote, Rows } from "../source.js";
 import { parsed, Retold } from "../talk.js";
 
-const FIND = `db=$(open_files "$1" | grep '/state\\.db$' | sort -u | head -n 1)
-if [ -z "$db" ]; then home=$(given "$1" HERMES_HOME); db="\${home:-$HOME/.hermes}/state.db"; fi
-[ -f "$db" ] || exit 0
-at=$(began "$1")
-echo "$at $(date -r "$at" +%Y%m%d_%H%M%S 2>/dev/null || date -d "@$at" +%Y%m%d_%H%M%S)"
-printf '%s\\n' "$db"
-sql "$db" "select 'has ' || ifnull(group_concat(name), '') from pragma_table_info('messages') where name = 'display_kind'" || exit 4
-sql "$db" "select json_object('id', s.id, 'made', s.started_at, 'folder', s.cwd, 'over', s.ended_at) from sessions s where s.source in ('cli', 'tui')
-  order by ifnull((select max(timestamp) from messages where session_id = s.id), s.started_at) desc limit 12"`;
+const FIND = `began=$(began "$1"); open=; homes=
+said() { sed -n 's/.*"session_id": *"\\([^"]*\\)".*/\\1/p' "$1" | head -n 1; }
+for p in "$1" $kids $grand; do
+  note=$(given "$p" HERMES_TUI_ACTIVE_SESSION_FILE); home=$(given "$p" HERMES_HOME)
+  [ -n "$home" ] && homes="$homes$home
+"
+  [ -z "$open" ] && [ -f "$note" ] && open=$(said "$note")
+done
+if [ -z "$open" ] && ps -o comm= -p "$1" $(for p in $kids $grand; do echo "-p $p"; done) | grep -Eq '(^|/)node$'; then
+  for note in "\${TMPDIR:-/tmp}"/hermes-tui-active-session-*.json; do # Its settings can't be read, but there may be one note only.
+    [ -f "$note" ] && [ "$(stat -c %Y "$note" 2>/dev/null || stat -f %m "$note")" -ge "$((began - 3))" ] && open="$open $(said "$note")"
+  done
+  case "$open" in " "*" "*) open= ;; esac
+fi
+root=$(printf '%s' "$homes" | head -n 1 | sed 's#/profiles/[^/]*/*$##'); root=\${root:-$HOME/.hermes}
+named() { [ "$1" = default ] && echo "$root" || echo "$root/profiles/$1"; }
+homes=$({ open_files "$1" | sed -n 's#/state\\.db$##p'; [ -n "$2" ] && named "$2"; printf '%s' "$homes"
+  name=$(head -n 1 "$root/active_profile"); [ -n "$name" ] && named "$name"
+  echo "$root"; for one in "$root"/profiles/*; do echo "$one"; done; } 2>/dev/null | awk '!seen[$0]++')
+echo "$began $(date -r "$began" +%Y%m%d_%H%M%S 2>/dev/null || date -d "@$began" +%Y%m%d_%H%M%S)"
+[ -n "$open" ] || open=$(printf '%s\\n' "$homes" | while IFS= read -r home; do awk -v RS='}' -v ours=" $1 $kids $grand " '
+  /"session_id"/ { id = pid = $0; sub(/.*"session_id": *"/, "", id); sub(/".*/, "", id); sub(/.*"pid": */, "", pid); sub(/[^0-9].*/, "", pid)
+    if (index(ours, " " pid " ")) print id }' "$home/runtime/active_sessions.json" 2>/dev/null; done | tail -n 1)
+id=$(printf '%s' "$open" | tr -cd 'A-Za-z0-9_.:-')
+seen=0; printf '%s\\n' "$homes" | while IFS= read -r home; do
+  db="$home/state.db"; [ -f "$db" ] && [ "$seen" -lt 3 ] || continue
+  has=$(sql "$db" "select ',' || group_concat(name) || ',' from (select name from pragma_table_info('messages') union all select name from pragma_table_info('sessions'))" </dev/null) || exit 4
+  shape=0; case "$has" in *,display_kind,*) shape=1 ;; esac; case "$has" in *,display_metadata,*) shape=2 ;; esac
+  kind=s.source; case "$has" in *,created_source,*) kind="case s.source when 'local' then ifnull(s.created_source, '') else s.source end" ;; esac
+  if [ -n "$id" ]; then # Summing up may go on in another one.
+    last=$(sql "$db" "with recursive line(id, n) as (select id, 0 from sessions where id = '$id' union all select s.id, n + 1 from line join sessions p on p.id = line.id
+      join sessions s on s.parent_session_id = p.id where p.end_reason = 'compression' and s.started_at >= p.ended_at - 1 and s.source not in ('subagent', 'tool') and n < 200) select id from line order by n desc limit 1" </dev/null)
+    [ -n "$last" ] && { printf '%s\\t%s\\n{"id":"%s","open":true}\\n' "$db" "$shape" "$last"; break; }
+    continue
+  fi
+  seen=$((seen + 1)); printf '%s\\t%s\\n' "$db" "$shape"
+  sql "$db" "select json_object('id', s.id, 'made', s.started_at, 'folder', s.cwd, 'over', s.ended_at) from sessions s where $kind not in ('desktop', 'gui', 'subagent', 'tool', 'oneshot', 'cron', 'kanban', 'api_server', 'webhook')
+    order by ifnull((select max(timestamp) from messages where session_id = s.id), s.started_at) desc limit 12" </dev/null
+done`;
 
 // A conversation's id begins with the time Hermes was started, as the clock there showed it.
 const clock = (text) => { const [y, m, d, h, min, s] = (/^(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)/.exec(text ?? "") ?? []).slice(1).map(Number); return Date.UTC(y, m - 1, d, h, min, s); };
 
 async function find(terminal) {
-  const [times, db, columns, ...rows] = await ask(terminal, FIND);
-  const [began, shown] = (times ?? "").split(" ");
-  return rows.map(parsed).filter((row) => row && (row.made > Number(began) - 5 || (!row.over && (!row.folder || row.folder === terminal.foreground?.cwd))))
-    .map((row) => ({ place: [db, columns.includes("display_kind") ? "1" : "0", row.id].join("\t"), sure: born(clock(row.id), clock(shown) / 1000) })).slice(0, 6);
+  const argv = terminal.foreground?.argv ?? terminal.argv ?? [], at = argv.findIndex((one) => /^(-p|--profile)(=|$)/.test(one));
+  const [times, ...lines] = await ask(terminal, FIND, at < 0 ? "" : argv[at].includes("=") ? argv[at].split("=")[1] : argv[at + 1] ?? "");
+  const [began, shown] = (times ?? "").split(" "), found = [];
+  let base = "";
+  for (const line of lines) {
+    const row = parsed(line);
+    if (!row) { base = line; continue; }
+    if (row.open || row.made > Number(began) - 5 || (!row.over && (!row.folder || row.folder === terminal.foreground?.cwd)))
+      found.push({ place: `${base}\t${row.id}`, sure: Boolean(row.open) || born(clock(row.id), clock(shown) / 1000) });
+  }
+  return found.slice(0, 6);
 }
 
 const LONG = 12000, HUGE = 3000000;
@@ -35,12 +74,22 @@ function open(place, on, brief) {
     select json_object('head', 1, 'at', (select max(id) from near), 'from', (select min(id) from near), 'rows', (select count(*) from near), 'model', model,
       'cut', exists (select 1 from messages where session_id = ${one} and id < (select min(id) from near)), 'gone', (select group_concat(id) from messages where id in near and active = 0 and compacted = 0),
       'summed', (select group_concat(id) from messages where id in near and compacted = 1)) from sessions where id = ${one}
-    union all select json_object('key', cast(id as text), 'role', role, 'content', ${content}, 'calls', tool_calls, 'call', tool_call_id, 'tool', tool_name, 'at', timestamp, 'why', ifnull(reasoning, reasoning_content), 'end', finish_reason${kinds === "1" ? ", 'kind', display_kind" : ""})
+    union all select json_object('key', cast(id as text), 'role', role, 'content', ${content}, 'calls', tool_calls, 'call', tool_call_id, 'tool', tool_name, 'at', timestamp, 'why', ifnull(reasoning, reasoning_content), 'end', finish_reason${Number(kinds) > 0 ? ", 'kind', display_kind" : ""}${Number(kinds) > 1 ? ", 'about', display_metadata" : ""})
       from messages where id in near and id >= ${since}`, { most: brief ? 12 : 600, back: 6 });
 }
 
 const text = (content) => (Array.isArray(content) ? content.filter((one) => one.type === "text" || one.type === "input_text").map((one) => one.text).join("\n") : content ?? "");
 const pictures = (content) => (Array.isArray(content) ? content : []).flatMap((one) => [fromDataUrl(one.image_url?.url ?? one.image_url)].filter(Boolean));
+const NEWS = /^(async_delegation_complete|process_complete|auto_continue|model_switch|personality_switch|plugin_card|completion_note|background_result)$/; // Hermes wrote these, not the user.
+
+/** What was typed, where a skill was called: Hermes puts the whole skill in its place. */
+function typed(said) {
+  const name = /^\[IMPORTANT: The user has invoked the "([^"]*)"/.exec(said)?.[1];
+  if (!name) return said;
+  const mark = "The user has provided the following instruction alongside the skill invocation: ", at = said.lastIndexOf(mark);
+  const more = at < 0 ? /\nUser instruction: ([\s\S]*?)\n\n\[Loaded as part of the /.exec(said)?.[1] ?? "" : said.slice(at + mark.length).split("\n\n[Runtime note:")[0];
+  return `${name.startsWith("/") ? "" : "/"}${name} ${more}`.trim();
+}
 const STEERED = /\[[^\]\n]*\]\n([\s\S]*?)\n\[[^\]\n]*\]\s*$/;
 
 class Log extends Retold {
@@ -73,8 +122,12 @@ class Log extends Retold {
   message(talk, row) {
     const content = row.content?.startsWith("json:") ? parsed(row.content.slice(5)) : row.content, at = row.at * 1000;
     if (row.kind === "hidden") return;
+    if (row.role === "user" && (NEWS.test(row.kind ?? "") || row.kind === "internal_notification")) {
+      const about = parsed(row.about) ?? {}, news = about.display_text?.trim();
+      if (NEWS.test(row.kind) || about.presentation === "notice") return news ? talk.push({ kind: "output", text: news, error: false }) : undefined;
+    }
     if (/^\[CONTEXT (COMPACTION|SUMMARY)/.test(text(content))) return talk.summed();
-    if (row.role === "user") talk.says(row.kind === "steer" ? STEERED.exec(text(content))?.[1] ?? text(content) : text(content), pictures(content), at);
+    if (row.role === "user") talk.says(row.kind === "steer" ? STEERED.exec(text(content))?.[1] ?? text(content) : typed(text(content)), pictures(content), at);
     else if (row.role === "assistant") {
       if (row.why) talk.thinking(row.why);
       talk.assistant(text(content));

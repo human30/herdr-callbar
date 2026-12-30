@@ -81,11 +81,12 @@ Conversations are drawn from the records the agents keep themselves. They are re
 
 | Agent | How it was tried |
 |---|---|
-| OpenCode 1 and 2, Grok, Kimi, Hermes | The real programs on Linux, with a made-up model: reading while it runs, sending, and answering what they ask |
+| OpenCode 1 and 2, Codex 0.180, Grok, Kimi, Hermes 0.19 | The real programs on Linux, with a made-up model: reading while it runs, sending, and answering what they ask |
 | Freehand, Pi | The same, but these two ask for no permission |
-| Claude Code, Codex, Antigravity | Made-up conversations in the shape these programs write |
+| Claude Code, Antigravity, Muse Code | The real programs, seen working on a Mac |
+| Hermes 1 | Not run. Written from its source, and tried with made-up conversations |
 | GitHub Copilot | Not run. Written from the event types GitHub publishes for it, and tried with made-up conversations |
-| Muse Code, Cursor | Not run. Written from what open readers of their records found out, and tried with made-up conversations |
+| Cursor | Not run. Written from what open readers of its records found out, and tried with made-up conversations |
 
 Any other agent shows as a terminal. Where an agent leaves no sure sign of which conversation is open, it is the one whose words stand on its screen. Without a match the page says that it found none and offers the terminal.
 

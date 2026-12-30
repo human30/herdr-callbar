@@ -23,16 +23,17 @@ else echo "sqlite3 or python3 is needed to read this conversation" >&2; return 4
 // $1 is the program in the terminal. An agent may run in a child of it.
 const HELP = `kids=$(pgrep -P "$1" 2>/dev/null | tr '\\n' ' ')
 grand=$(for k in $kids; do pgrep -P "$k" 2>/dev/null; done | tr '\\n' ' ')
-open_files() { for p in "$1" $kids $grand; do
+files_of() { for p; do
   { lsof -nP -p "$p" -Fn 2>/dev/null | sed -n 's/^n//p'; ls -l "/proc/$p/fd" 2>/dev/null | sed 's/.* -> //'; }
 done; }
+open_files() { files_of "$1" $kids $grand; }
 now=$(date +%s)
 # When a process began, in seconds since 1970: right to a second or two.
 began() { ps -o etime= -p "$1" 2>/dev/null | tr -d ' ' | awk -F: -v now="$now" '{ days = 0; first = $1
   if (split($1, part, "-") == 2) { days = part[1]; first = part[2] }
   print now - (days * 86400 + (NF == 3 ? first * 3600 + $2 * 60 + $3 : first * 60 + $2)) }'; }
 # One setting the agent was started with.
-given() { { tr '\\0' '\\n' < "/proc/$1/environ" || ps eww -o command= -p "$1" | tr ' ' '\\n'; } 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
+given() { { tr '\\0' '\\n' < "/proc/$1/environ" || { ps -Eww -o command= -p "$1" || ps eww -o command= -p "$1"; } | tr ' ' '\\n'; } 2>/dev/null | sed -n "s/^$2=//p" | head -n 1; }
 `;
 
 /** The lines a script prints about the program in a terminal, on that terminal's machine. */

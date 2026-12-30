@@ -175,12 +175,24 @@ def freehand(home, work, began, more):
             json.dump({"id": "s1", "cwd": work, "created": time.strftime("%Y-%m-%dT%H:%M:%S+0000", time.gmtime(began))}, handle, indent=1)
 
 
-def hermes(home, work, began, more):
-    db = base(f"{home}/.hermes/state.db", """
-        create table sessions (id text primary key, source text, model text, cwd text, started_at real, ended_at real);
+def hermes(home, work, began, more, pid=None, folder=".hermes"):
+    """Version 0, and with `pid` version 1: its gateway writes what the program in the terminal shows,
+    beside the conversations that Hermes holds elsewhere."""
+    db = base(f"{home}/{folder}/state.db", f"""
+        create table sessions (id text primary key, source text, {"created_source text," if pid else ""} model text, cwd text, started_at real, ended_at real, end_reason text, parent_session_id text);
         create table messages (id integer primary key autoincrement, session_id text, role text, content text, tool_call_id text, tool_calls text, tool_name text,
-          timestamp real, finish_reason text, reasoning text, reasoning_content text, active integer default 1, compacted integer default 0);""")  # fmt: skip
-    one, at = time.strftime("%Y%m%d_%H%M%S_s1", time.localtime(began)), began + (90 if more else 5)
+          timestamp real, finish_reason text, reasoning text, reasoning_content text, active integer default 1, compacted integer default 0
+          {", display_kind text, display_metadata text" if pid else ""});""")  # fmt: skip
+    one, at = "s1" if pid else time.strftime("%Y%m%d_%H%M%S_s1", time.localtime(began)), began + (90 if more else 5)
+    if pid and not more:
+        began -= 86400  # It was taken up again, and summed up since.
+        new = "insert into sessions (id, source, created_source, model, cwd, started_at, ended_at, end_reason, parent_session_id) values (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+        db.execute(new, ("s0", "local", "tui", MODEL, work, began, began + 50, "compression", None))
+        db.execute(new, (one, "local", "tui", MODEL, work, began + 50, None, None, "s0"))
+        db.execute(new, ("helper", "subagent", "subagent", MODEL, work, began + 60, None, None, "s0"))
+        for n, kind in enumerate(("desktop", "tui")):
+            db.execute(new, (f"other{n}", "local", kind, "made-up-2", work, at, None, None, None))
+            db.execute("insert into messages (session_id, role, content, timestamp) values (?, 'user', ?, ?)", (f"other{n}", ASKED, at + 80))
 
     def message(role, content, end=None, why=None, calls=None, call=None, active=1):
         nonlocal at
@@ -193,7 +205,8 @@ def hermes(home, work, began, more):
         message("user", THANKS)
         message("assistant", WELCOME, "stop")
     else:
-        db.execute("insert into sessions values (?, 'cli', ?, ?, ?, null)", (one, MODEL, work, at))
+        if not pid:
+            db.execute("insert into sessions (id, source, model, cwd, started_at) values (?, 'cli', ?, ?, ?)", (one, MODEL, work, at))
         message("user", "A question that was taken back.", active=0)
         message("user", ASKED)
         message("assistant", FIRST, "tool_calls", THOUGHT, [("c1", "terminal", RUN)])
@@ -201,7 +214,69 @@ def hermes(home, work, began, more):
         message("assistant", "", "tool_calls", None, [("c2", "write_file", {"path": f"{work}/count.txt", "content": "3\n"})])
         message("tool", json.dumps({"bytes_written": 2}), call="c2")
         message("assistant", ANSWER, "stop")
+        if pid:  # What Hermes tells the model stands there as if the user had said it.
+            for kind, about in (("model_switch", {}), ("internal_notification", {"presentation": "notice"}), ("hidden", None)):
+                message("user", f"[{kind}] for the model alone")
+                db.execute("update messages set display_kind = ?, display_metadata = ? where id = last_insert_rowid()", (kind, json.dumps(about) if about is not None else None))
     db.commit()
+
+
+def hermes_tui(home, work, began, more, pid):
+    hermes(home, work, began, more, pid)
+    if not more:
+        with open(f"{home}/open-session.json", "w") as handle:
+            json.dump({"session_id": "s0"}, handle)
+
+
+def hermes_listed(home, work, began, more, pid):
+    """The one without --tui, with a profile."""
+    hermes(home, work, began, more, pid, ".hermes/profiles/work")
+    if not more:
+        base(f"{home}/.hermes/state.db", "create table sessions (id text); create table messages (id integer);").close()
+        os.makedirs(f"{home}/.hermes/profiles/work/runtime")
+        with open(f"{home}/.hermes/profiles/work/runtime/active_sessions.json", "w") as handle:
+            json.dump([{"session_id": "other1", "pid": 1, "metadata": {"live_session_id": "other1"}}, {"session_id": "s1", "pid": pid, "metadata": {"live_session_id": "s1"}}], handle, indent=2)
+
+
+def codex(home, work, began, more):
+    """Codex as it is started by its name alone: a server in the background holds the records of all."""
+    ident = "0{0}cccccc-cccc-7ccc-8ccc-cccccccccccc"
+    path = f"{home}/.codex/sessions/2026/01/01/rollout-2026-01-01T00-00-00-{ident}.jsonl"
+
+    def item(kind, **data):
+        return {"type": "response_item", "payload": {"type": kind, **data}}
+
+    def said(role, value):
+        return item("message", role=role, content=[{"type": "output_text" if role == "assistant" else "input_text", "text": value}])
+
+    def head(n, when, **data):
+        when = time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(when))
+        return {"timestamp": when, "type": "session_meta", "payload": {"id": ident.format(n), "timestamp": when, "cwd": work, "originator": "codex-tui", "source": "vscode", "thread_source": "user", **data, "base_instructions": {"text": "x" * 9000}}}
+
+    if more:
+        lines(path.format(1), [said("user", THANKS), said("assistant", WELCOME)])
+        return
+    patch = "*** Begin Patch\n*** Add File: count.txt\n+3\n*** End Patch"
+    lines(path.format(1), [
+        head(1, began - 3600), {"type": "turn_context", "payload": {"model": MODEL}}, said("user", ASKED), item("reasoning", summary=[{"type": "summary_text", "text": THOUGHT}]), said("assistant", FIRST),
+        item("function_call", name="exec_command", call_id="c1", arguments=json.dumps({"cmd": RUN["command"]})), item("function_call_output", call_id="c1", output=CAME),
+        item("custom_tool_call", name="apply_patch", call_id="c2", input=patch), item("custom_tool_call_output", call_id="c2", output="Done!"), said("assistant", ANSWER)])  # fmt: skip
+    lines(path.format(2), [head(2, began, cwd="/elsewhere"), said("user", "Something else altogether.")])
+    lines(path.format(3), [head(3, began, thread_source="subagent"), said("user", ASKED)])
+    held = [open(path.format(n)) for n in (1, 2, 3)]
+    server = sleeper("app-server", "--listen", "unix://", pass_fds=[one.fileno() for one in held])
+    os.makedirs(f"{home}/.codex/app-server-daemon")
+    with open(f"{home}/.codex/app-server-daemon/daemon.pid", "w") as handle:
+        json.dump({"pid": server, "processStartTime": "today"}, handle, separators=(",", ":"))
+    SERVERS.append(server)
+
+
+SERVERS = []
+
+
+def sleeper(*args, **more):
+    """A process that stands for an agent. It is no program of the system, as macOS shows nothing of what those were started with."""
+    return subprocess.Popen([sys.executable, "-c", "import time; time.sleep(600)", *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **more).pid
 
 
 def cursor(home, work, _began, more):
@@ -324,12 +399,15 @@ AGENTS = {
     "pi": (pi, ["pi"], None, ""),
     "freehand": (freehand, ["/x/bin/python3", "/x/bin/freehand"], None, ""),
     "hermes": (hermes, ["/x/bin/python", "/x/bin/hermes"], None, ""),
+    "hermes_tui": (hermes_tui, ["/x/bin/python", "/x/bin/hermes", "--tui"], None, ""),
+    "hermes_listed": (hermes_listed, ["/x/bin/python", "/x/bin/hermes", "-p", "work"], None, ""),
+    "codex": (codex, ["codex"], None, ""),
     "cursor": (cursor, ["cursor-agent"], None, "Ready"),
     "copilot": (copilot, ["copilot"], None, ""),
     "grok": (grok, ["grok"], None, ""),
     "kimi": (kimi, ["kimi-code"], None, ""),
 }
-BY_PROCESS = ("copilot", "grok", "kimi")
+BY_PROCESS = ("copilot", "grok", "kimi", "hermes_tui", "hermes_listed")
 
 
 def main(root, more):
@@ -349,10 +427,11 @@ def main(root, more):
             open(f"{home}/{held}", "w").close()
         # A sleeping program stands for the agent, and holds open what the agent would.
         with open(f"{home}/{held}" if held else os.devnull) as handle:
-            pid = subprocess.Popen(["sleep", "600"], stdin=handle, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).pid
+            pid = sleeper(stdin=handle, env={**os.environ, **({"HERMES_TUI_ACTIVE_SESSION_FILE": f"{home}/open-session.json"} if name == "hermes_tui" else {})})
         began = time.time()
         made(home, work, began, False, *([pid] if name in BY_PROCESS else []))
         known.append({"name": name, "home": home, "cwd": work, "pid": pid, "began": began, "argv": argv, "title": title})
+    known[0]["servers"] = SERVERS
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(known, handle)
 

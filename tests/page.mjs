@@ -185,9 +185,36 @@ test("each agent's own record is found, here and on another machine", async () =
   assert.equal(machineOf("vps/t4"), "vps");
 });
 
+test("a conversation that another program writes down is found as well", async () => {
+  const found = async (name) => { world.at = name; return agentOf(terminal(`more/${name}`)).find(terminal(`more/${name}`)); };
+  for (const [name, folder] of [["hermes_tui", ".hermes"], ["hermes_listed", ".hermes/profiles/work"]]) {
+    const all = await found(name);
+    assert.deepEqual(all.map((one) => one.sure), [true], name);
+    assert.ok(all[0].place.endsWith(`${name}/${folder}/state.db\t2\ts1`), all[0].place);
+  }
+  // Nothing says which one is open: neither what Hermes holds elsewhere nor what a helper said comes up.
+  const at = terminal("more/hermes_tui"), { pid } = at.foreground;
+  at.foreground.pid = known.find((one) => one.name === "hermes").pid;
+  assert.deepEqual((await found("hermes_tui")).map((one) => one.place.split("\t")[2]).sort(), ["other1", "s1"]);
+  at.foreground.pid = pid;
+  // Codex's server holds them all. The one that began elsewhere when this terminal did isn't surely its own.
+  const codex = await found("codex");
+  assert.deepEqual(codex.map((one) => [/00-00-(\d\d)ccc/.exec(one.place)[1], one.sure]), [["02", false], ["01", false]]);
+});
+
+test("what was typed to call a skill is shown, not the skill", () => {
+  const log = agentOf(terminal("more/hermes")).log();
+  const say = (key, content, more = {}) => log.feed(JSON.stringify({ key, role: "user", content, at: 1, ...more }));
+  say("1", '[IMPORTANT: The user has invoked the "work" skill, indicating they want it. The full skill content is loaded below.]\n\nLots\n\nThe user has provided the following instruction alongside the skill invocation: fix the title\n\n[Runtime note: x]');
+  say("2", '[IMPORTANT: The user has invoked the "work" skill, indicating they want it. The full skill content is loaded below.]\n\nLots');
+  say("3", "[a report for the model]", { kind: "process_complete", about: '{"display_text":"The build has ended"}' });
+  say("4", "Go on", { kind: "internal_notification", about: '{"presentation":"user"}' });
+  assert.deepEqual(log.entries.map((e) => [e.kind, e.text]), [["user", "/work fix the title"], ["user", "/work"], ["output", "The build has ended"], ["user", "Go on"]]);
+});
+
 // The same conversation, kept by each in its own way.
 const TALK = { ASKED: "How many lines does notes.md have?", FIRST: "Let me count them.", THANKS: "Thanks, that is all.", WELCOME: "You are welcome." };
-const NAMES = { opencode: "opencode", opencode2: "opencode", muse: "muse", pi: "pi", freehand: "freehand", hermes: "hermes", cursor: "cursor", copilot: "copilot", grok: "grok", kimi: "kimi" };
+const NAMES = { opencode: "opencode", opencode2: "opencode", muse: "muse", pi: "pi", freehand: "freehand", hermes: "hermes", hermes_tui: "hermes", hermes_listed: "hermes", codex: "codex", cursor: "cursor", copilot: "copilot", grok: "grok", kimi: "kimi" };
 
 test("a conversation reads the same, whichever agent kept it, and goes on as it grows", async () => {
   const chats = [];

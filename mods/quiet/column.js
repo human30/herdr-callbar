@@ -4,6 +4,7 @@ import { h_flex, v_flex, ScrollHandle, Textarea, TextareaState } from "gpui-base
 import { appHome, exec, panes, pickFiles, run, window } from "herdr";
 import { Blocks } from "./blocks.js";
 import { planOf } from "./changes.js";
+import { rings } from "./gauge.js";
 import { colors, icon, mono, pressable, programIcon, spinner, terminalOf, veil } from "./look.js";
 import { columns } from "./text.js";
 import { say, spent, subject } from "./words.js";
@@ -17,7 +18,7 @@ export class Column {
     this.room = { width: 900, height: 600 }; // How large a picture may open.
     this.scroll = ScrollHandle.new();
     this.follow = true; // Stay at the end while it grows.
-    this.calls = true; // Whether a call starts here.
+    this.calls = true; // Whether a call starts here. Then it is the main one, which shows the plan too.
     this.input = TextareaState.new({ placeholder: say(words) });
     this.input.on("submit", (event, cx) => { if (!event?.shift) this.send(cx); });
     this.input.on("change", (_e, cx) => cx.notify());
@@ -241,6 +242,7 @@ export class Column {
           .child(programIcon(t, agent.program, 14))
           .child(div().max_w(260).truncate().text_size(12.3).text_color(t.muted).child([modelName(chat.log?.model) || agent.program.name, chat.on].filter(Boolean).join(" · "))))
         .child(div().flex_1())
+        .children(rings(t, chat.gauge, this.calls))
         .when(this.calls, (el) => el.child(pressable(t, "call", "phone", say("call"), () => run("callbar.toggle"), { size: 34, mark: 17, round: 17 })))
         .child(pressable(t, "send", stops ? "stop" : "send", say(stops ? "stop" : "send"), (cx) => {
           if (!stops) this.send(cx);

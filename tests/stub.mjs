@@ -4,7 +4,7 @@ import { register } from "node:module";
 
 const kit = `
 const element = (name = "") => {
-  const node = { $name: name, $kids: [], $id: "", $click: null, $down: {}, $text: "" };
+  const node = { $name: name, $kids: [], $id: "", $click: null, $over: null, $down: {}, $text: "", $path: null, $color: null };
   const self = new Proxy(node, { get(_t, name) {
     if (name in node || typeof name === "symbol") return node[name];
     return (...args) => {
@@ -12,8 +12,10 @@ const element = (name = "") => {
         if (kid === null || typeof kid !== "object" && typeof kid !== "string") throw new Error("child(value) expects an element or a string"); // As the real one does.
         node.$kids.push(kid);
       }
+      else if (name === "trigger" || name === "content") node.$kids.push(args[0]);
       else if (name === "id") node.$id = args[0];
       else if (name === "on_click") node.$click = args[0];
+      else if (name === "on_hover") node.$over = args[0];
       else if (name === "on_mouse_down") node.$down[args[0]] = args[1];
       else if (name === "when") { if (args[0]) args[1](self); }
       return self;
@@ -21,6 +23,9 @@ const element = (name = "") => {
   } });
   return self;
 };
+export const HoverCard = { new: (id) => element("card").id(id) };
+export const PathBuilder = { stroke: (width) => { const path = { width, steps: [] }; const self = { move_to(...a) { path.steps.push(a); return self; }, arc_to(...a) { path.steps.push(a); return self; }, build: () => path }; return self; } };
+globalThis.window = { paint_path: (path, color) => { const el = element("arc"); el.$path = path; el.$color = color; return el; } };
 export const div = () => element(), h_flex = div, v_flex = div;
 export const svg = (path) => element(path), image = svg;
 export class View {}

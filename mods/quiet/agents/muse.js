@@ -1,6 +1,7 @@
 // Muse Code keeps its session as a log of events. The conversation is what happened in its runs.
 // Which events hold it was worked out by the open readers finik/shepherd and seanthegeek/doubleagent.
 // While Muse Code runs it holds a lock in the session's folder.
+import { limit, tell, whole } from "../plan.js";
 import { places } from "../source.js";
 import { inside, parsed, Talk } from "../talk.js";
 
@@ -24,7 +25,9 @@ class Log extends Talk {
       case "inbox_item_queued": // Said while it worked. Other things wait in the same place.
         if (event.source?.source === "user_steer") this.says(event.payload?.prompt ?? event.body ?? event.summary);
         return;
-      case "model_completed": return event.model ? this.modelSettings(event.model) : undefined;
+      case "model_completed":
+        this.filled((event.usage?.input_tokens ?? 0) + (event.usage?.output_tokens ?? 0));
+        return event.model ? this.modelSettings(event.model) : undefined;
       case "reasoning_summary_committed": return this.thinking(event.text);
       case "assistant_message_committed": return this.assistant(event.text);
       case "assistant_tool_calls_committed": return event.tool_calls?.forEach((call) => {
@@ -68,4 +71,20 @@ class Log extends Talk {
   shelled(one) { this.result(one.command_id, one.visible_output, { exit: one.exit_code ?? null }); }
 }
 
-export default { key: "muse", name: "Muse Code", run: ["muse"], known: /^muse(-code|-bin.*)?$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };
+// `muse usage` tells the limits. How much a model holds stands in the list that it keeps of them.
+const ASK = { sh: `data=$(given "$1" XDG_DATA_HOME)
+for file in "\${data:-\${XDG_DATA_HOME:-$HOME/.local/share}}"/muse/model-catalog/*; do [ -f "$file" ] && { printf 'models '; tr -d '\\n' < "$file"; echo; }; done
+program muse && knows muse usage && talk "" "" "" usage --json`,
+  power: String.raw`$data = @((given 'XDG_DATA_HOME'), ($user + '/.local/share'), $env:LOCALAPPDATA, $env:APPDATA) | Where-Object { $_ }
+foreach ($one in $data) { Get-ChildItem -LiteralPath ($one + '/muse/model-catalog') -File | ForEach-Object { say ('models ' + ((text $_.FullName) -replace '[\r\n]', '')) } }
+$run = program 'muse'; if ($run -and (knows 'muse' 'usage')) { talk $run '' '' '' @('usage', '--json') }` };
+
+async function tells(terminal, model) {
+  const lines = await tell(terminal, ASK), kept = lines.filter((line) => line.startsWith("models "));
+  const size = kept.flatMap((line) => parsed(line.slice(7))?.rows ?? []).find((one) => one.model_id === model)?.context_limit ?? null;
+  const all = whole(lines.filter((line) => !line.startsWith("models ")));
+  if (!all) return { size };
+  return { size, plan: { name: "", limits: [all.allowance?.window, all.allowance?.weekly].flatMap((one, n) => (one ? limit(one.usedPercent, one.windowDurationMins ?? (n ? 10080 : 300), one.resetsAtMs) : [])) } };
+}
+
+export default { key: "muse", name: "Muse Code", run: ["muse"], known: /^muse(-code|-bin.*)?$/, find: (terminal) => places(terminal, FIND), log: () => new Log(), tells };

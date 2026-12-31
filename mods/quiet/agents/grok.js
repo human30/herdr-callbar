@@ -1,5 +1,6 @@
 // Grok Build keeps every update of a session, as its own protocol has them, and a list of the sessions
 // that are open now with the process that has each.
+import { count } from "../plan.js";
 import { ask } from "../source.js";
 import { inside, Talk } from "../talk.js";
 
@@ -100,8 +101,11 @@ function question(screen) {
   return { text, options, pointed: rows.find(([, , mark]) => mark === "●")?.[1] ?? "" };
 }
 
+/** "940 / 200k │", at the right of its first lines. */
+const fills = (screen) => { const [, used, size] = /\s([\d.]+[km]?) \/ ([\d.]+[km]?) │/i.exec(screen.trimStart().split("\n").slice(0, 4).join("\n")) ?? []; return size ? { used: count(used), size: count(size) } : null; };
+
 export default {
-  key: "grok", name: "Grok", known: /^(grok|grok-build)$/, find, log: () => new Log(), question,
+  key: "grok", name: "Grok", known: /^(grok|grok-build)$/, find, log: () => new Log(), question, fills,
   fork: (name, place) => [name, "--resume", place.split("/").at(-2), "--fork-session"],
   // "⚠ Action required - ⠼ - what it does - the title - grok"
   title: (text) => text.replace(/ - grok$|^grok$/, "").replace(/^⚠ [^-]*- /, "").replace(/^[\u2800-\u28ff] - .*?( - |$)/, ""),

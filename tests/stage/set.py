@@ -118,7 +118,7 @@ def said(*blocks):
     COUNT[0] += 1
     content = [{"type": "text", "text": b} if isinstance(b, str) else b for b in blocks]
     return {"type": "assistant", "message": {"id": f"m{COUNT[0]}", "role": "assistant", "model": "claude-opus-4-5-20251101", "content": content,
-                                             "usage": {"input_tokens": 9000, "output_tokens": 400}}}  # fmt: skip
+                                             "usage": {"input_tokens": 900, "cache_read_input_tokens": 83000, "output_tokens": 400}}}  # fmt: skip
 
 
 def tool(ident, name, **given):
@@ -201,13 +201,16 @@ def photos():
     item = lambda kind, **p: {"type": "response_item", "payload": {"type": kind, **p}}  # noqa: E731
     said = lambda text: item("message", role="assistant", content=[{"type": "output_text", "text": text}])  # noqa: E731
     patch = "*** Begin Patch\n*** Update File: scripts/photos.py\n@@\n-SIZE = 2400\n+SIZE = 1200\n+FORMAT = \"webp\"\n*** End Patch"
-    return [
+    return [  # fmt: skip
         {"type": "turn_context", "payload": {"model": "gpt-5-codex", "effort": "medium"}},
         {"type": "event_msg", "payload": {"type": "task_started", "turn_id": "u1"}},
         item("message", role="user", content=[{"type": "input_text", "text": "상품 사진이 너무 무거워. 보기에는 그대로 두고 줄여 줘."}]),
         item("reasoning", summary=[{"type": "summary_text", "text": "사진의 크기와 형식을 먼저 본다."}]),
         item("function_call", name="exec_command", call_id="c1", arguments=json.dumps({"cmd": "du -sh photos && file photos/* | head -3"})),
         item("function_call_output", call_id="c1", output="412M\tphotos"),
+        {"timestamp": time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(NOW - 120)), "type": "event_msg", "payload": {
+            "type": "token_count", "info": {"last_token_usage": {"total_tokens": 187000}, "model_context_window": 272000}, "rate_limits": {
+                "primary": {"used_percent": 82.0, "window_minutes": 300, "resets_at": int(NOW + 3700)}, "secondary": {"used_percent": 41.0, "window_minutes": 10080, "resets_at": int(NOW + 350000)}, "plan_type": "plus"}}},
         said("사진이 모두 412 MB예요. 화면에서 쓰는 것보다 두 배 크게 저장돼 있어서, 크기를 맞추고 형식을 바꿀게요."),
         item("custom_tool_call", name="apply_patch", call_id="c2", input=patch),
         item("custom_tool_call_output", call_id="c2", output="Done!"),
@@ -218,7 +221,7 @@ def photos():
 def slides():
     return [
         {"type": "USER_INPUT", "step_index": 0, "content": "<USER_REQUEST>\n발표 자료를 어떤 순서로 보여 주면 좋을까?\n</USER_REQUEST>"},
-        {"type": "PLANNER_RESPONSE", "step_index": 1, "model": "gemini-2.5-pro", "tool_calls": [{"name": "view_file", "args": {"AbsolutePath": "/work/notes/slides.md"}}]},
+        {"type": "PLANNER_RESPONSE", "step_index": 1, "model": "gemini-2.5-pro", "input_tokens": 30000, "cache_read_tokens": 22000, "output_tokens": 428, "tool_calls": [{"name": "view_file", "args": {"AbsolutePath": "/work/notes/slides.md"}}]},
         {"type": "GENERIC", "step_index": 2, "content": "# 발표\n1. 소개\n2. 숫자\n3. 시연", "status": "DONE"},
         {"type": "PLANNER_RESPONSE", "step_index": 3, "content": "시연을 앞으로 옮기는 게 좋아요.\n\n1. **시연**: 무엇이 달라졌는지 먼저 보여 줘요\n2. **숫자**: 왜 중요한지 알려 줘요\n3. **다음 일**: 부탁할 것을 하나만 말해요"},
     ]
@@ -233,10 +236,11 @@ def terminal(address, program, status, title, cwd, pid, ago, **more):
 
 
 def installed(home, names):
-    """Programs that do nothing, for the list of agents that can be started."""
+    """Programs for the list of agents that can be started. All that some of them do is to tell of a plan."""
     os.makedirs(f"{home}/bin", exist_ok=True)
+    tells = os.path.join(os.path.dirname(os.path.abspath(__file__)), "tells.py")
     for name in names:
-        write(f"{home}/bin/{name}", "#!/bin/sh\n")
+        write(f"{home}/bin/{name}", "#!/bin/sh\n" + (f"exec '{sys.executable}' '{tells}' {name} \"$@\"\n" if name in ("claude", "codex", "agy", "muse") else ""))
         os.chmod(f"{home}/bin/{name}", 0o755)
     for name in (".profile", ".bashrc", ".zshrc"):
         write(f"{home}/{name}", f'PATH="{home}/bin:$PATH"\n')

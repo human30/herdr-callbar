@@ -91,8 +91,11 @@ class Log extends Talk {
   }
 }
 
+/** "context ━━━━━━━━━━   5%", in its last line. */
+const fills = (screen) => { const share = /\bcontext [━─╸╺\s]*(\d+)%\s*$/.exec(screen.trimEnd())?.[1]; return share ? { share: Number(share) / 100 } : null; };
+
 export default {
-  key: "freehand", name: "Freehand", run: ["freehand"], known: /^freehand$/, find, log: () => new Log(),
+  key: "freehand", name: "Freehand", run: ["freehand"], known: /^freehand$/, find, log: () => new Log(), fills,
   open: (place, on, brief) => new Journal(place, on, ...(brief ? [150 * 1024] : [])),
   stop: ["esc"],
   state: (screen) => (/↑↓ move · enter select|enter to (select|confirm)/i.test(screen) ? "blocked" : /\besc to interrupt/.test(screen) ? "working" : "idle"),

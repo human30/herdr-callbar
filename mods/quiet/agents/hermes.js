@@ -3,6 +3,7 @@
 // writes there but Hermes's gateway, and that program notes which conversation it has open: the one with
 // --tui in a file by itself, the other in a list. Older versions don't tell Herdr how they are doing.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
+import { count } from "../plan.js";
 import { ask, born, quote, Rows, same } from "../source.js";
 import { parsed, Retold } from "../talk.js";
 
@@ -178,7 +179,10 @@ class Log extends Retold {
   }
 }
 
+/** "⚕ the model │ 900/200K │ [░░░░░] 0% │", in its last lines. */
+const fills = (screen) => { const [, used, size] = [...screen.trimEnd().split("\n").slice(-12).join("\n").matchAll(/(?:│|·|\s)\s*[~≈]?([\d.]+[km]?)\/([\d.]+[km])\s*(?:│|·|\[|$)/gim)].at(-1) ?? []; return size ? { used: count(used), size: count(size) } : null; };
+
 export default {
-  key: "hermes", name: "Hermes", known: /^hermes(-agent)?$/, find, open, log: () => new Log(), stop: ["ctrl+c"],
+  key: "hermes", name: "Hermes", known: /^hermes(-agent)?$/, find, open, log: () => new Log(), fills, stop: ["ctrl+c"],
   state: (screen) => (/↑\/↓ to select, Enter to confirm|^\s*⚠ ❯/m.test(screen) ? "blocked" : /│ ⏱ /.test(screen) ? "working" : "idle"),
 };

@@ -1,5 +1,6 @@
 // Antigravity names its conversation as it is started, or by what it holds open.
 import { Transcript } from "../from-herdr-chat/parse.js";
+import { limit, tell, whole } from "../plan.js";
 import { places } from "../source.js";
 
 const FIND = { sh: `[ -n "$2" ] && { for name in transcript_full transcript; do # Any that was written lately.
@@ -29,8 +30,24 @@ newest (logs (newest (folders $brain) 40)) 8 | ForEach-Object { say (fwd $_.Full
 
 const idOf = (place) => /\/brain\/([^/]+)\//.exec(place)?.[1] ?? "";
 
+// `agy usage` tells the limits of each group of models, and what is left of them.
+const ASK = { sh: `program agy && knows agy usage && talk "" "" "" usage --json`,
+  power: String.raw`$run = program 'agy'; if ($run -and (knows 'agy' 'usage')) { talk $run '' '' '' @('usage', '--json') }` };
+const MODELS = [[/^gemini/, /gemini/i], [/^3p/, /claude|gpt|opus|sonnet|haiku/i]];
+
+async function tells(terminal) {
+  const groups = whole(await tell(terminal, ASK))?.command?.data?.groups;
+  if (!groups) return {};
+  return { plan: { name: "", limits: groups.flatMap(({ name, buckets }) => (buckets ?? []).filter((one) => !one.disabled && typeof one.remaining_fraction === "number")
+    .flatMap((one) => limit(100 - one.remaining_fraction * 100, { "5h": 300, weekly: 10080 }[one.window] ?? 0, one.reset_time, name.replace(/ models$/i, ""), MODELS.find(([id]) => id.test(one.id ?? ""))?.[1] ?? null))
+    .sort((a, b) => a.minutes - b.minutes)) } };
+}
+/** Only where it is set to show it: "ctx 42%". */
+const fills = (screen) => { const share = /\bctx (\d+)%/.exec(screen)?.[1]; return share ? { share: Number(share) / 100 } : null; };
+
 export default {
-  key: "agy", name: "Antigravity", known: /^(agy|antigravity)$/, find: (terminal, any = false) => places(terminal, FIND, any ? "1" : ""), log: () => new Transcript("agy"),
+  key: "agy", name: "Antigravity", known: /^(agy|antigravity)$/, find: (terminal, any = false) => places(terminal, FIND, any ? "1" : ""), log: () => new Transcript("agy"), tells, fills, usual: "gemini",
+  guess: (_used, _asked, model) => (/gemini/i.test(model ?? "gemini") ? 1048576 : null),
   // It copies a conversation once that is open, and then says how to go back: "/resume <the first one>".
   fork: (name, place) => [name, "--conversation", idOf(place)],
   copies: { type: "/fork", shows: (screen, place) => screen.replace(/\s/g, "").includes(`/resume${idOf(place)}`) },

@@ -1,21 +1,32 @@
 // OpenCode, 1 and 2: a database for all conversations. A message there has its parts in rows of their
 // own, which change as a tool runs. OpenCode 1 doesn't tell Herdr how it is doing.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
-import { ask, quote, Rows } from "../source.js";
+import { ask, quote, Rows, same } from "../source.js";
 import { inside, parsed, Retold } from "../talk.js";
 
-const FIND = `found=$(open_files "$1" | grep '/opencode[^/]*\\.db$' | sort -u)
+const SHAPE = "select ifnull(group_concat(name), '') from sqlite_master where name in ('session', 'session_v2', 'session_part')";
+const LATEST = (table) => `select json_object('id', id, 'title', title, 'folder', directory, 'at', time_updated) from ${table} where parent_id is null order by time_updated desc limit 40`;
+
+const FIND = { sh: `found=$(open_files "$1" | grep '/opencode[^/]*\\.db$' | sort -u)
 data=$(given "$1" XDG_DATA_HOME)
 [ -n "$found" ] || found=$(ls -t "\${data:-\${XDG_DATA_HOME:-$HOME/.local/share}}"/opencode/opencode*.db 2>/dev/null | head -n 3)
 echo "{\\"began\\": $(began "$1")}"
 printf '%s\\n' "$found" | while IFS= read -r db; do
   [ -f "$db" ] || continue
-  has=$(sql "$db" "select group_concat(name) from sqlite_master where name in ('session', 'session_v2', 'session_part')" </dev/null) || exit 4
+  has=$(sql "$db" "${SHAPE}" </dev/null) || exit 4
   case ",$has," in *,session_v2,*) table=session_v2 ;; *,session,*) table=session ;; *) continue ;; esac
   case ",$has," in *,session_part,*) parts=1 ;; *) parts=0 ;; esac
   printf '%s\\t%s\\t%s\\n' "$db" "$table" "$parts"
-  sql "$db" "select json_object('id', id, 'title', title, 'folder', directory, 'at', time_updated) from $table where parent_id is null order by time_updated desc limit 40" </dev/null
-done`;
+  sql "$db" "${LATEST("$table")}" </dev/null
+done`,
+  power: `$data = given 'XDG_DATA_HOME'; if (!$data) { $data = $user + '/.local/share' }
+say ('{' + [char]34 + 'began' + [char]34 + ':' + $began + '}')
+foreach ($db in newest (Get-ChildItem -LiteralPath ($data + '/opencode') -File -Filter 'opencode*.db') 3) {
+  $has = sql $db.FullName $a[1]; if ($null -eq $has) { stop $wrong 4 }
+  $has = $has.Trim().Split(','); $table = if ($has -contains 'session_v2') { 'session_v2' } elseif ($has -contains 'session') { 'session' } else { continue }
+  say ((fwd $db.FullName) + [char]9 + $table + [char]9 + [int]($has -contains 'session_part'))
+  say (sql $db.FullName $a[2].Replace('TABLE', $table))
+}` };
 
 const UNNAMED = /^(New|Child) session - /;
 
@@ -24,7 +35,7 @@ const UNNAMED = /^(New|Child) session - /;
 export async function find(terminal) {
   const rows = [];
   let base = "";
-  for (const line of await ask(terminal, FIND)) {
+  for (const line of await ask(terminal, FIND, SHAPE, LATEST("TABLE"))) {
     const row = parsed(line);
     if (row) rows.push({ ...row, base }); else base = line;
   }
@@ -34,8 +45,8 @@ export async function find(terminal) {
   const told = Object.keys(terminal.records ?? {});
   const args = (terminal.foreground?.argv ?? terminal.argv ?? []).join(" ");
   const weight = (row) => (told.includes(row.id) ? 4 : 0) + (named(row.title) ? 3 : 0) + (args.includes(row.id) ? 1 : 0)
-    + (row.folder === terminal.foreground?.cwd ? 1 : 0) + (!shown && UNNAMED.test(row.title ?? "") ? 1 : 0);
-  const open = rows.filter((row) => row.id && (told.includes(row.id) || named(row.title) || (!shown && row.at >= began && row.folder === terminal.foreground?.cwd)))
+    + (same(row.folder ?? "", terminal.foreground?.cwd) ? 1 : 0) + (!shown && UNNAMED.test(row.title ?? "") ? 1 : 0);
+  const open = rows.filter((row) => row.id && (told.includes(row.id) || named(row.title) || (!shown && row.at >= began && same(row.folder ?? "", terminal.foreground?.cwd))))
     .map((row) => ({ row, weight: weight(row) })).sort((a, b) => b.weight - a.weight || b.row.at - a.row.at);
   const sure = open.length > 0 && open[0].weight >= 4 && (open.length === 1 || open[1].weight < open[0].weight);
   return open.map(({ row }, n) => ({ place: `${row.base}\t${row.id}`, sure: sure && n === 0 })).slice(0, sure ? 1 : 6);

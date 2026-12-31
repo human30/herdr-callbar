@@ -62,3 +62,21 @@ jobs:
         working-directory: tests
         env:
           CALLBAR_SOUND: must
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.14"
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: Read the agents' records on a machine with Windows, with the PowerShell it brings along
+        run: python -m unittest -v test_windows
+        working-directory: tests
+        env:
+          PYTHONUTF8: 1
+          LOUD: 1

@@ -32,7 +32,7 @@ export function about(item) {
   const path = pathOf(input);
   if (path) return path;
   const command = input.command ?? input.cmd ?? input.CommandLine;
-  if (Array.isArray(command)) return (/^(ba|z)?sh$/.test(command[0]?.split("/").pop()) ? command.slice(2) : command).join(" ");
+  if (Array.isArray(command)) return (/(^|\/)(ba|z)?sh$/.test(command[0]) ? command.slice(2) : /(^|[\\/])(pwsh|powershell)(\.exe)?$/i.test(command[0]) ? command.slice(-1) : command).join(" ");
   if (typeof command === "string") return command;
   return item.summary ?? "";
 }

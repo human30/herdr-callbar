@@ -2,7 +2,7 @@
 // plain terminal or an agent that is installed on that machine.
 import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
-import { closeOverlay, exec, home, knownAgents, machines, openOverlay, panes, pickFolder, props, run, setShared, settings, shared, spaces } from "herdr";
+import { closeOverlay, home, knownAgents, machines, openOverlay, panes, pickFolder, props, run, setShared, settings, shared, spaces } from "herdr";
 import { starters } from "./agents/index.js";
 import { choice, colors, icon, moved, programIcon, spinner, veil } from "./look.js";
 import { shell } from "./source.js";
@@ -16,13 +16,18 @@ const known = () => /** @type {any} */ (shared("quiet.agents")) ?? {};
 /** Opens below "New chat". @param {{ space?: string, folder?: string }} place */
 export const openStart = (place) => openOverlay({ mod: "quiet", kind: "popup", width: 304, at: { x: 12 * zoom(), y: 92 * zoom() }, props: { part: "start", ...place } });
 
+const INSTALLED = { sh: '"${SHELL:-/bin/sh}" -lic "$1" < /dev/null', power: "$a | Select-Object -Skip 1 | Where-Object { Get-Command $_ } | ForEach-Object { say ('quiet-has:' + $_) }" };
+const FOLDER = { sh: 'case "$1" in "~"|"~/"*) set -- "$HOME${1#\\~}" ;; esac; cd -- "$1" && pwd',
+  power: "$folder = Get-Item -LiteralPath (full $a[0]) -Force; if ($folder -isnot [IO.DirectoryInfo]) { exit 1 }; say $folder.FullName" };
+
 /** The agents installed on a machine, the most picked first, and then those that Herdr itself has no
  * way to start. They are looked for as Herdr does it, in the shell that they will run in. */
 export async function startable(machine) {
+  const names = starters.map(({ run: [name] }) => name);
   const line = starters.map(({ run: [name] }) => `unalias ${name} 2>/dev/null; command -v ${name} >/dev/null 2>&1 && printf '\\nquiet-has:%s\\n' ${name};`).join(" ");
   const [told, more] = await Promise.all([
     knownAgents({ on: machine }),
-    exec("sh", ["-c", '"${SHELL:-/bin/sh}" -lic "$1" < /dev/null', "sh", `${line} true`], { on: machine, timeout: 30000 }).then((done) => done.stdout.split("\n"), () => []),
+    shell(INSTALLED, [`${line} true`, ...names], machine, { timeout: 30000 }).then((done) => done.stdout.split("\n"), () => []),
   ]);
   const own = starters.filter(({ key, run: [name] }) => more.includes(`quiet-has:${name}`) && !told.some((one) => one.key === key || one.run[0] === name));
   return [...told.filter((one) => one.installed), ...own];
@@ -109,7 +114,7 @@ export class Start {
     const { machine } = this, text = this.input.value().trim();
     if (!text) return;
     cx.spawn(async (cx) => {
-      const found = await shell('case "$1" in "~"|"~/"*) set -- "$HOME${1#\\~}" ;; esac; cd -- "$1" && pwd', [text], machine).catch(() => null);
+      const found = await shell(FOLDER, [text], machine).catch(() => null);
       if (machine !== this.machine) return;
       if (found?.code === 0 && found.stdout.trim()) this.settle({ space: null, folder: found.stdout.trim() }, cx);
       else { this.wrong = true; cx.notify(); }

@@ -4,11 +4,15 @@ import { fromDataUrl } from "../from-herdr-chat/parse.js";
 import { places } from "../source.js";
 import { parsed, Talk } from "../talk.js";
 
-const FIND = `home=$(given "$1" KIMI_CODE_HOME); home=\${home:-$HOME/.kimi-code}
+const FIND = { sh: `home=$(given "$1" KIMI_CODE_HOME); home=\${home:-$HOME/.kimi-code}
 for p in "$1" $kids $grand; do ls -t "$home"/sessions/*/*/presence/"$p"-*.json 2>/dev/null; done | head -n 1 | while IFS= read -r note; do
   log="\${note%/presence/*}/agents/main/wire.jsonl"
   [ -f "$log" ] && printf '! %s\\n' "$log"
-done`;
+done`,
+  power: String.raw`$base = given 'KIMI_CODE_HOME'; if (!$base) { $base = $user + '/.kimi-code' }
+$notes = foreach ($one in within (folders ($base + '/sessions')) '') { foreach ($note in within (folders $one.FullName) 'presence') { Get-ChildItem -LiteralPath $note.FullName -File } }
+$notes = $notes | Where-Object { $pids -contains $_.Name.Split('-')[0] }
+newest $notes 1 | ForEach-Object { Get-Item -LiteralPath ($_.Directory.Parent.FullName + '/agents/main/wire.jsonl') } | ForEach-Object { say ('! ' + (fwd $_.FullName)) }` };
 
 const words = (content) => (typeof content === "string" ? content : (content ?? []).filter((one) => one.type === "text").map((one) => one.text).join("\n"));
 const pictures = (content) => (Array.isArray(content) ? content : []).flatMap((one) => [fromDataUrl(one.imageUrl?.url ?? one.image_url?.url)].filter(Boolean));

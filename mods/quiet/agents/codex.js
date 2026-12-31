@@ -2,9 +2,9 @@
 // not done by the program in the terminal but by a server in the background, which all of them share.
 // Then nothing says which conversation stands in which terminal, but when it began and its words.
 import { Transcript } from "../from-herdr-chat/parse.js";
-import { ask, born } from "../source.js";
+import { ask, born, same } from "../source.js";
 
-const FIND = `own= # The server may be a child of the terminal that was first.
+const FIND = { sh: `own= # The server may be a child of the terminal that was first.
 for p in "$1" $kids $grand; do case "$(ps -ww -o args= -p "$p" 2>/dev/null) " in *" app-server "*) ;; *) own="$own $p" ;; esac; done
 records() { grep '/sessions/.*rollout-.*\\.jsonl$' | sort -u; }
 found=$(files_of $own | records)
@@ -17,7 +17,13 @@ if [ -n "$found" ]; then echo own; else
 fi
 printf '%s\\n' "$found" | while IFS= read -r file; do
   [ -f "$file" ] && printf '%s\\t%s\\n' "$file" "$(head -c 3000 "$file" | head -n 1)"
-done`;
+done`,
+  power: String.raw`$base = given 'CODEX_HOME'; if (!$base) { $base = $user + '/.codex' }
+say $began
+$logs = Get-ChildItem -LiteralPath ($base + '/sessions') -Recurse -File -Filter 'rollout-*.jsonl'
+$said = ($ours | ForEach-Object { $_.CommandLine }) -join ' '
+$named = $logs | Where-Object { $said.Contains($_.BaseName.Substring($_.BaseName.Length - 36)) }
+@($named) + @(newest $logs 12) | Where-Object { $_ } | Select-Object -Unique | ForEach-Object { say ((fwd $_.FullName) + [char]9 + (first $_.FullName)) }` };
 
 const part = (text, name) => { try { return JSON.parse(new RegExp(`"${name}":("(?:[^"\\\\]|\\\\.)*")`).exec(text)?.[1] ?? "null"); } catch { return null; } };
 
@@ -28,7 +34,7 @@ async function find(terminal) {
     const [place, head = ""] = row.split("\t"), id = /-([0-9a-f-]{36})\.jsonl$/.exec(place)?.[1] ?? place;
     const began = first !== "own" && born(Date.parse(part(head.slice(head.indexOf('"payload"')), "timestamp")), first);
     const helper = part(head, "thread_source") === "subagent" || head.includes('"source":{"subagent"');
-    return { place, helper, named: args.includes(id), began, here: part(head, "cwd") === terminal.foreground?.cwd };
+    return { place, helper, named: args.includes(id), began, here: same(part(head, "cwd") ?? "", terminal.foreground?.cwd) };
   }).filter((one) => !one.helper);
   if (first === "own") return open.map(({ place }) => ({ place, sure: open.length === 1 }));
   const weight = (one) => (one.named ? 4 : 0) + (one.began ? 2 : 0) + (one.here ? 1 : 0);

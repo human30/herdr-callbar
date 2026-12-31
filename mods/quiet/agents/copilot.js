@@ -3,11 +3,15 @@
 import { places } from "../source.js";
 import { inside, Talk } from "../talk.js";
 
-const FIND = `home=$(given "$1" COPILOT_HOME); cd "\${home:-$HOME/.copilot}/session-state" 2>/dev/null || exit 0
+const FIND = { sh: `home=$(given "$1" COPILOT_HOME); cd "\${home:-$HOME/.copilot}/session-state" 2>/dev/null || exit 0
 ids=$(for p in "$1" $kids $grand; do ls */inuse."$p".lock 2>/dev/null; done | sed 's#/.*##' | sort -u)
 [ -n "$ids" ] || exit 0
 mark=; [ "$(printf '%s\\n' "$ids" | wc -l)" -eq 1 ] && mark="! "
-ls -t $(printf '%s\\n' "$ids" | sed 's#$#/events.jsonl#') 2>/dev/null | while read -r log; do printf '%s\\n' "$mark$PWD/$log"; done`;
+ls -t $(printf '%s\\n' "$ids" | sed 's#$#/events.jsonl#') 2>/dev/null | while read -r log; do printf '%s\\n' "$mark$PWD/$log"; done`,
+  power: String.raw`$base = given 'COPILOT_HOME'; if (!$base) { $base = $user + '/.copilot' }
+$logs = foreach ($p in $pids) { within (folders ($base + '/session-state')) ('inuse.' + $p + '.lock') | ForEach-Object { Get-Item -LiteralPath ($_.DirectoryName + '/events.jsonl') } }
+$logs = @(newest $logs 8); $mark = if ($logs.Count -eq 1) { '! ' } else { '' }
+$logs | ForEach-Object { say ($mark + (fwd $_.FullName)) }` };
 
 class Log extends Talk {
   constructor() {

@@ -4,10 +4,13 @@
 import { places } from "../source.js";
 import { inside, parsed, Talk } from "../talk.js";
 
-const FIND = `open_files "$1" | grep '/sessions/.*/\\.session\\.lock$' | grep -v '/subagent/' | sort -u | while IFS= read -r lock; do
+const FIND = { sh: `open_files "$1" | grep '/sessions/.*/\\.session\\.lock$' | grep -v '/subagent/' | sort -u | while IFS= read -r lock; do
   log="\${lock%/.session.lock}/session.jsonl"
   [ -f "$log" ] && printf '! %s\\n' "$log"
-done`;
+done`,
+  power: String.raw`$data = @((given 'XDG_DATA_HOME'), ($user + '/.local/share'), $env:LOCALAPPDATA, $env:APPDATA) | Where-Object { $_ }
+$logs = foreach ($one in $data) { Get-ChildItem -LiteralPath ($one + '/muse/sessions') -Recurse -File -Filter 'session.jsonl' }
+newest ($logs | Where-Object { (fwd $_.FullName) -notmatch '/subagent/' }) 8 | ForEach-Object { say (fwd $_.FullName) }` };
 
 class Log extends Talk {
   take(row) {

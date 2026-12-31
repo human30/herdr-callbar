@@ -2,7 +2,7 @@
 // the question it stopped at.
 import { hc } from "herdr";
 import { agentOf, open } from "./agents/index.js";
-import { machineOf } from "./source.js";
+import { machineOf, onWindows } from "./source.js";
 import { onScreen } from "./talk.js";
 import { gather } from "./changes.js";
 import { asked } from "./screen.js";
@@ -47,7 +47,7 @@ export class Chat {
   /** How long to wait between two looks, in ms: short while something happens, long when nothing does. */
   pace() {
     const soon = this.busy || this.status === "blocked" || this.state === "loading";
-    return (soon ? 800 : 3000) * (this.on ? 2 : 1);
+    return (soon ? 800 : 3000) * (onWindows(this.on) ? 3 : this.on ? 2 : 1); // PowerShell takes a while to start.
   }
 
   async refresh(cx) {
@@ -71,7 +71,7 @@ export class Chat {
     if (!kind) { this.state = "unknown"; return before !== this.state; }
     const pid = terminal.foreground?.pid;
     // Another conversation can take over in the same terminal, so the record is looked up again.
-    if (!this.record || pid !== this.pid || Date.now() - this.lookedAt > 6000) {
+    if (!this.record || pid !== this.pid || Date.now() - this.lookedAt > (onWindows(this.on) ? 15000 : 6000)) {
       this.lookedAt = Date.now();
       let place = null;
       try { place = await this.find(terminal, kind); } catch (error) { return this.fail(error); }
@@ -109,14 +109,13 @@ export class Chat {
     const screen = await this.read(200);
     if (now && (onScreen(this.log, screen) || Date.now() - this.doubted < 30000)) return now;
     this.doubted = Date.now();
-    let best = null, most = 0;
-    for (const { place } of found) {
-      if (place === now) continue;
+    const others = found.map((one) => one.place).filter((place) => place !== now);
+    const seen = await Promise.all(others.map(async (place) => {
       const log = kind.log();
-      try { for (const line of await open(kind, place, this.on, true).more()) log.feed(line); } catch { continue; }
-      const seen = onScreen(log, screen);
-      if (seen > most) { best = place; most = seen; }
-    }
+      try { for (const line of await open(kind, place, this.on, true).more()) log.feed(line); } catch { return 0; }
+      return onScreen(log, screen);
+    }));
+    const most = Math.max(0, ...seen), best = most > 0 ? others[seen.indexOf(most)] : null;
     return best ?? now ?? found.find((one) => one.sure)?.place ?? null;
   }
 

@@ -3,13 +3,18 @@
 import { ask } from "../source.js";
 import { inside, Talk } from "../talk.js";
 
-const FIND = `home=$(given "$1" GROK_HOME); home=\${home:-$HOME/.grok}
+const FIND = { sh: `home=$(given "$1" GROK_HOME); home=\${home:-$HOME/.grok}
 awk -v RS='}' -v ours=" $1 $kids $grand " -v cwd="\\"$2\\"" '
   /"session_id"/ { id = pid = $0; sub(/.*"session_id": *"/, "", id); sub(/".*/, "", id); sub(/.*"pid": */, "", pid); sub(/[^0-9].*/, "", pid)
     if (index(ours, " " pid " ")) mine = "! " id "\\n" mine; else if (index($0, cwd)) near = "? " id "\\n" near }
   END { printf "%s", mine ? mine : near }' "$home/active_sessions.json" 2>/dev/null | while read -r mark id; do
   for log in "$home"/sessions/*/"$id"/updates.jsonl; do [ -f "$log" ] && printf '%s %s\\n' "$mark" "$log"; done
-done`;
+done`,
+  power: String.raw`$base = given 'GROK_HOME'; if (!$base) { $base = $user + '/.grok' }
+$list = ConvertFrom-Json (text ($base + '/active_sessions.json'))
+$open = @($list | Where-Object { $pids -contains $_.pid }); $mark = '! '
+if (!$open) { $open = @($list | Where-Object { same $_.cwd $a[1] }); $mark = '? ' }
+foreach ($one in $open) { within (folders ($base + '/sessions')) ($one.session_id + '/updates.jsonl') | ForEach-Object { say ($mark + (fwd $_.FullName)) } }` };
 
 const find = async (terminal) => (await ask(terminal, FIND, terminal.foreground?.cwd ?? "")).map((line) => ({ place: line.slice(2), sure: line.startsWith("!") }));
 

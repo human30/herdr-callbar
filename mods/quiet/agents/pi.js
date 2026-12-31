@@ -1,6 +1,7 @@
 // Pi writes a session file for a folder once the first message is answered. The file is named by when
 // the session began, which is when Pi was started, unless another session was opened later. Its lines
 // form a tree: going back in it starts another branch, and the last line stands on the one in use.
+import { count } from "../plan.js";
 import { ask, born } from "../source.js";
 import { inside, Retold } from "../talk.js";
 
@@ -70,7 +71,10 @@ class Log extends Retold {
   }
 }
 
+/** "↑2.7k ↓120 0.5%/200k (auto)", in its last lines. */
+const fills = (screen) => { const [, share, size] = /(?:^|\s)([\d.]+)%\/([\d.]+[km]?)(?:\s|$)/i.exec(screen.trimEnd().split("\n").slice(-5).join("\n")) ?? []; return size ? { share: Number(share) / 100, size: count(size) } : null; };
+
 export default {
-  key: "pi", name: "Pi", known: /^pi$/, find, log: () => new Log(), fork: (name, place) => [name, "--fork", place],
+  key: "pi", name: "Pi", known: /^pi$/, find, log: () => new Log(), fills, fork: (name, place) => [name, "--fork", place],
   title: (text) => text.split(" - ").slice(1, -1).join(" - "), // "π - its name - the folder", where it has a name.
 };

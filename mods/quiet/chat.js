@@ -7,6 +7,7 @@ import { onScreen } from "./talk.js";
 import { gather } from "./changes.js";
 import { asked } from "./screen.js";
 import { everyone, terminalOf } from "./look.js";
+import { Gauge } from "./gauge.js";
 import { note } from "./states.js";
 import { say } from "./words.js";
 
@@ -51,6 +52,7 @@ export class Chat {
     this.readAt = 0;
     this.lookedAt = 0;
     this.doubted = 0;
+    this.gauge = new Gauge(this); // How full it is, and what is left of the plan.
     this.others = new Set(); // Records that look like this one's, and are known to belong elsewhere.
   }
 
@@ -72,8 +74,8 @@ export class Chat {
     this.reading = true;
     try {
       const changed = await this.look();
-      const asked = await this.ask();
-      if (changed || asked) cx.notify();
+      const asked = await this.ask(), filled = await this.gauge.look(cx);
+      if (changed || asked || filled) cx.notify();
     } finally {
       this.reading = false;
       this.readAt = Date.now();

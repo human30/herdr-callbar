@@ -1,6 +1,7 @@
 // Kimi Code writes its main agent's record into the session's folder, and a note there names the process
 // that has the session open.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
+import { count } from "../plan.js";
 import { places } from "../source.js";
 import { parsed, Talk } from "../talk.js";
 
@@ -55,4 +56,7 @@ class Log extends Talk {
   }
 }
 
-export default { key: "kimi", name: "Kimi", program: "kimi", known: /^(kimi|kimi-code|kimicodecli)$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };
+/** "context: 1% (437/195k)" */
+const fills = (screen) => { const [, used, size] = /context: [\d.]+% \(([\d.]+[km]?)\/([\d.]+[km]?)\)/i.exec(screen) ?? []; return size ? { used: count(used), size: count(size) } : null; };
+
+export default { key: "kimi", name: "Kimi", program: "kimi", known: /^(kimi|kimi-code|kimicodecli)$/, find: (terminal) => places(terminal, FIND), log: () => new Log(), fills };

@@ -75,10 +75,30 @@ To go back, press `Herdr's own look` at the bottom left, or pick `main` in the s
 | Middle | The conversation, as wide as the window allows. Tool work is folded to one line; press it for the commands, the output and the changed lines. Press a picture to enlarge it |
 | Permission card | The choices exactly as they stand on the agent's screen. If the question changes while you press, nothing is sent and you see the new one |
 | Box | Enter sends, Shift+Enter starts a new line. Attach files with `+` or by dropping them, and pictures by pasting. The phone starts a call |
+| Rings in the box | How much of your plan and of the model's context is used. See [below](#how-much-is-used) |
 | `/btw` and a question | Opens a chat beside the conversation, for a question on the way. See [below](#a-question-on-the-way) |
 | Top right | `Terminal` shows the live terminal. The button beside it opens Herdr's changes and files |
 
 Conversations are drawn from the records the agents keep themselves. They are read and never changed. From another machine they come through Herdr's own connection, and they go nowhere else. Pictures in a conversation are copied to `~/.config/herdr-app/data/quiet`, because Herdr only draws files from its own folder, and are deleted after a week.
+
+### How much is used
+
+Two small rings stand at the right of the box. They fill up as more is used, and turn yellow from 80% and red from 95%. Rest the pointer on one for the details.
+
+![The card over the ring of a plan](docs/quiet-rings.png)
+
+- **The double ring is your plan**: the weekly limit outside, the 5-hour limit inside. The card lists each limit, how much of it is used and when it starts anew.
+- **The single ring is the context**: how much of what the model can hold this conversation takes up.
+- A ring only shows where its agent tells the numbers. If you use an API key, there is no plan to show.
+
+| Agent | Plan | Context |
+|---|---|---|
+| Claude Code, Codex | Yes. Tried with the real programs on Linux and a made-up account | Yes |
+| Antigravity, Muse Code | Yes, in versions that have a `usage` command. Written from what is published about them, not run | Yes. How much Gemini holds in Antigravity is a guess, and the card says so |
+| Pi, Grok, Hermes, Kimi, OpenCode, Freehand | No | Yes, from the line on their own screen |
+| GitHub Copilot, Cursor | No | No |
+
+The agent's own program is asked for the plan, on the machine where the conversation runs: at most every five minutes, and sooner after an answer or when you look. That is the same as `/usage`. No model answers, so it uses nothing of your plan, and your sign-in stays with that program.
 
 ### A question on the way
 

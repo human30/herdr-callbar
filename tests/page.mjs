@@ -2,7 +2,7 @@
 // read with sh.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -58,7 +58,7 @@ const { about, compare, gather, planOf, toolName } = await mod("changes.js");
 const { asked, listOn, questionOn } = await mod("screen.js");
 const { machineOf, Record } = await mod("source.js");
 const { agentOf } = await mod("agents/index.js");
-const { everyone } = await mod("look.js");
+const { colors, everyone } = await mod("look.js");
 const { watch } = await mod("states.js");
 const { Talk } = await mod("talk.js");
 const { sizeOf, fit } = await mod("pictures.js");
@@ -68,7 +68,9 @@ const { Beside } = await mod("beside.js");
 const { Side } = await mod("side.js");
 const { Menu } = await mod("menu.js");
 const { Start } = await mod("start.js");
-const { say } = await mod("words.js");
+const { rings, short } = await mod("gauge.js");
+const plan = await mod("plan.js");
+const { lasts, say } = await mod("words.js");
 
 const all = (el, found = []) => { if (el && typeof el === "object") { found.push(el); el.$kids?.forEach((k) => all(k, found)); } return found; };
 const texts = (el) => all(el).flatMap((e) => e.$kids.filter((k) => typeof k === "string"));
@@ -597,6 +599,122 @@ test("an agent beside another starts in the user's own shell", async (t) => {
     const out = execFileSync(command, [...args, "it's a $b"], { env: { PATH: process.env.PATH, HOME: home, SHELL: shell }, input: "exit\n", stdio: ["pipe", "pipe", "ignore"] }).toString();
     assert.ok(out.includes("[--resume][11111111-1111-4111-8111-111111111111][--fork-session][it's a $b]"), `${shell}: ${out}`);
   }
+});
+
+/** What the agents' own programs were asked, in the home of a machine: tests/stage/tells.py stands in for them. */
+const inquired = (home = "home") => { try { return readFileSync(join(STAGE, home, "asked.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line)); } catch { return []; } };
+const drawn = (chat, main = true) => rings({ ...Object.fromEntries(["muted", "blocked", "ansi1"].map((name) => [name, name])), foreground: "#112233" }, chat.gauge, main);
+/** The rings of one, from the outer one in: how much of a turn each makes, and its color. */
+const turns = (ring) => all(ring).filter((e) => e.$path).map(({ $path: { steps }, $color }) => {
+  const [[x, top], ...on] = steps, [across, down] = on.at(-1).slice(-2), radius = on.at(-1)[0], at = Math.atan2(across - x, top + radius - down) / 2 / Math.PI;
+  return [Math.round((at < 0 ? at + 1 : at) * 100), $color];
+}).filter(([, color]) => ["muted", "blocked", "ansi1"].includes(color));
+
+test("how full a conversation is and how much of its plan is used stand in two rings", async (t) => {
+  const { exec } = world, heard = [], chat = new Chat("t1");
+  t.after(() => { world.exec = exec; });
+  world.exec = async (...a) => { const done = await exec(...a); heard.push(done.stdout); return done; };
+  await chat.refresh(cx);
+  assert.deepEqual([chat.gauge.told, chat.kind.guess(1000, false), chat.kind.guess(1000, true), chat.kind.guess(200001, true)], [null, null, 200000, 1000000]); // Nothing is drawn before it was asked.
+  await until(() => chat.gauge.told);
+  const [plan, context] = drawn(chat);
+  assert.deepEqual([turns(plan), turns(context)], [[[61, "muted"], [32, "muted"]], [[42, "muted"]]]);
+  assert.deepEqual(texts(plan), ["Max 요금제 쿼터", "방금 확인", "5시간 한도", "32% 사용", "2시간 10분 뒤에 초기화돼요", "주간 한도", "61% 사용", "3일 5시간 뒤에 초기화돼요", "Opus · 주간 한도", "12% 사용", "3일 5시간 뒤에 초기화돼요"]);
+  assert.deepEqual(texts(context), ["컨텍스트", "42% 사용", "84k / 200k 토큰"]);
+  // It is asked for what it knows, never for an answer, and who is signed in stays there.
+  assert.deepEqual([...new Set(inquired().filter((one) => typeof one === "string" && !/\/|^initialized$/.test(one)))].sort(), ["get_context_usage", "get_usage", "initialize"]);
+  assert.ok(heard.some((text) => text.includes("rate_limits")) && !heard.some((text) => text.includes("nobody@example.com")));
+
+  const asked = inquired().length, over = () => all(drawn(chat)[0]).find((e) => e.$over).$over(true, cx);
+  await chat.refresh(cx); over();
+  await cx.sleep(20000);
+  assert.equal(inquired().length, asked, "it is not asked again at once");
+  chat.gauge.askedAt = chat.gauge.planAt -= 2 * 60000;
+  assert.ok(texts(drawn(chat)[0]).includes("2분 전 확인"));
+  await chat.refresh(cx);
+  assert.equal(chat.gauge.going, false);
+  over(); // Now it is looked at. How much the model holds is known by now.
+  await until(() => !chat.gauge.going);
+  assert.deepEqual(inquired().slice(asked + 1), ["initialize", "get_usage"]);
+
+  // A limit whose time has come begins anew, and nobody has to say so.
+  chat.gauge.plan.limits[0].resets = Date.now() - 1000;
+  chat.gauge.askedAt = chat.gauge.planAt -= 60000;
+  assert.deepEqual([turns(drawn(chat)[0]), texts(drawn(chat)[0]).slice(2, 5), chat.gauge.due()], [[[61, "muted"]], ["5시간 한도", "0% 사용", "주간 한도"], true]);
+
+  // What stands beside it has its own length and the same plan, which is shown once.
+  const aside = new Beside(chat);
+  assert.equal(aside.gauge.first, chat.gauge);
+  assert.equal(drawn(chat, false).length, 1);
+  const page = new Page(cx);
+  await until(() => page.chat?.gauge.told);
+  assert.deepEqual(all(page.render(cx)).map((e) => e.$id).filter((id) => /-ring$/.test(id)), ["plan-ring", "context-ring"]);
+});
+
+test("what the record says of a plan is taken while it is new", async () => {
+  const chat = new Chat("t3"), before = inquired().length;
+  await chat.refresh(cx);
+  await cx.sleep(20000);
+  const [plan, context] = drawn(chat);
+  assert.deepEqual([turns(plan), turns(context), inquired().length], [[[41, "muted"], [82, "blocked"]], [[69, "muted"]], before]);
+  assert.match(texts(plan).slice(0, 5).join("|"), /^Plus 요금제 쿼터\|\d분 전 확인\|5시간 한도\|82% 사용\|(1시간|\d+분).* 뒤에 초기화돼요$/);
+  assert.deepEqual(texts(context).at(-1), "187k / 272k 토큰");
+  chat.log.limitsTimestamp -= 10 * 60000;
+  assert.equal(chat.gauge.due(), true);
+  await chat.gauge.ask(cx);
+  assert.deepEqual([turns(drawn(chat)[0]), inquired().slice(before)], [[[41, "muted"], [84, "blocked"]], [["codex", "app-server"], "initialize", "initialized", "account/rateLimits/read"]]);
+});
+
+test("limits that are for other models are told, and left out of the ring", async () => {
+  const chat = new Chat("t6");
+  await chat.refresh(cx);
+  await until(() => chat.gauge.told);
+  const [plan, context] = drawn(chat);
+  assert.deepEqual(turns(plan), [[61, "muted"], [26, "muted"]]);
+  assert.deepEqual(texts(plan).filter((text) => /한도|%/.test(text)), ["Gemini · 5시간 한도", "26% 사용", "Gemini · 주간 한도", "61% 사용", "Claude and GPT · 주간 한도", "4% 사용"]); // One of them does not say what is left.
+  assert.deepEqual([turns(context), texts(context).at(-1)], [[[5, "muted"]], `52k / 1M 토큰 · ${say("guessed")}`]);
+  assert.equal(chat.kind.guess(1000, true, "claude-sonnet-4-5"), null); // Nobody says how much that one holds there.
+});
+
+test("no ring where there is no plan, or nothing to ask", async (t) => {
+  const kind = (name) => agentOf({ argv: [name] }), at = { address: "t1", foreground: { pid: 90001 } }, home = join(STAGE, "home");
+  const paid = spawn(process.execPath, ["-e", "setTimeout(() => {}, 60000)"], { env: { ANTHROPIC_API_KEY: "made up" } });
+  t.after(() => { paid.kill(); rmSync(join(home, "plan.json"), { force: true }); });
+  await cx.sleep(10000);
+  assert.deepEqual((await kind("claude").tells({ ...at, foreground: { pid: paid.pid } }, null, false)).plan.limits, []);
+  assert.deepEqual((await kind("muse").tells(at, null)).plan.limits.map((one) => [one.share, one.minutes, one.resets > Date.now()]), [[0.08, 300, true], [0.23, 10080, true]]);
+  const kept = join(home, ".local/share/muse/model-catalog"), other = (text) => writeFileSync(join(home, "plan.json"), text);
+  mkdirSync(kept, { recursive: true });
+  writeFileSync(join(kept, "one.json"), JSON.stringify({ rows: [{ model_id: "other", context_limit: 5 }, { model_id: "made-up-1", context_limit: 262144 }] }, null, 1));
+  assert.equal((await kind("muse").tells(at, "made-up-1")).size, 262144);
+  other('{"id":2,"error":{"code":-32600,"message":"codex account authentication required to read rate limits"}}');
+  assert.deepEqual([await kind("codex").tells(at), await kind("claude").tells(at, null, true), await kind("agy").tells(at)], [{ plan: null }, { size: null }, {}]);
+  const before = inquired().length;
+  writeFileSync(join(home, "older"), ""); // It might take the word for something to ask its model.
+  assert.deepEqual([await kind("agy").tells(at), inquired().length], [{}, before]);
+  rmSync(join(home, "older"));
+  other('{"type":"control_response","response":{"subtype":"success","request_id":"last","response":{"subscription_type":null,"rate_limits_available":false,"rate_limits":null}}}');
+  const chat = new Chat("t1");
+  await chat.refresh(cx);
+  await until(() => chat.gauge.askedAt && !chat.gauge.going);
+  assert.deepEqual(drawn(chat).map((ring) => texts(ring)[0]), ["컨텍스트"]);
+});
+
+test("how full it is as the agents' own screens show it", () => {
+  const read = (name, screen) => agentOf({ argv: [name] }).fills(screen);
+  const shown = [
+    ["kimi", "  /help: show commands\n  context: 45.2% (88.1k/195k)", { used: 88100, size: 195000 }], ["grok", "\n  ~/work      94.5k / 200k │ [Dashboard]\n\n", { used: 94500, size: 200000 }],
+    ["pi", "> \n~/work (main)\n↑12k ↓3.1k R40k $0.020 21.4%/200k (auto)      made-up • medium", { share: 0.214, size: 200000 }],
+    ["hermes", " ⚕ made-up-1 │ ~12.4K/1.05M │ [█░░░░░░░░░] 1% │ 4m\n────\n❯ \n────", { used: 12400, size: 1050000 }],
+    ["opencode", "  ~/work        12,340 (6%)  ctrl+p commands    • OpenCode 1.19.6\n", { used: 12340, share: 0.06 }],
+    ["freehand", "› \n made-up-1      context ━━━━━━━━───────   45%\n", { share: 0.45 }], ["agy", "> \n  Gemini 2.5 Pro · ctx 42%", { share: 0.42 }],
+  ];
+  for (const [name, screen, want] of shown) assert.deepEqual([name, read(name, screen), read(name, "It is 45% done (3 of 7).\n\n> ")], [name, want, null]);
+  assert.deepEqual(["195k", "1.0M", "12,345", "x", null].map(plan.count), [195000, 1000000, 12345, null, null]);
+  assert.deepEqual([0, 940, 84210, 999600, 1048576, 1500000].map(short), ["0", "940", "84k", "1M", "1M", "1.5M"]);
+  assert.deepEqual([20000, 59 * 60000, 3600000, 7860000, 86400000, 277200000].map(lasts), ["1분", "59분", "1시간", "2시간 11분", "1일", "3일 5시간"]);
+  assert.deepEqual(["max", "chatgpt_plus", "self_serve_business", "", null, "12%"].map(plan.planName), ["Max", "Plus", "Self Serve Business", "", "", ""]);
+  assert.deepEqual([plan.whole(["Updating…", "{", ' "a": 1', "}"]), plan.whole(["No such command"]), plan.whole([])], [{ a: 1 }, null, null]);
 });
 
 /** The stage's terminals in their projects, as Herdr tells of them. */

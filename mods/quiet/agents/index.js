@@ -10,6 +10,12 @@
 //   question  reads the choices on its screen, where they are not a list with numbers
 //   state     how it is doing, from its screen and title, for one that doesn't tell Herdr. `stop` are
 //             the keys that stop such a one
+//   tells     asks its own program how much of the plan is used and how much the model holds:
+//             { plan: { name, limits }, size }, each left out where it isn't known. No plan is null
+//   noted     what the record says of the plan, and since when. `usual` is the model where it says none
+//   fills     how full the conversation is, as its screen shows it: { used, size, share }. The record's
+//             own count is in the log, as `context`
+//   guess     how much the model holds where nothing says so
 //   run       how it is started, for one that Herdr has no way to start
 //   fork      how it is started on a copy of a conversation, given its name, that one's record and the
 //             machine: the words of a command, or a line for PowerShell. An agent has none when it can't,

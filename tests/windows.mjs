@@ -1,10 +1,11 @@
 // Finds and reads the records of made-up agents as on a machine with Windows. See test_windows.py.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
+import { chmodSync, closeSync, mkdirSync, mkdtempSync, openSync, readFileSync, symlinkSync, writeFileSync, writeSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import "./stub.mjs";
 
 const { STAGE, POWERSHELL, PYTHON, MORE } = process.env;
@@ -23,6 +24,7 @@ const world = globalThis.world = {
     if (command !== "powershell.exe") { fail(new Error(`cannot start ${command}: program not found`)); return; }
     const { home } = world.at, env = { ...process.env, PATH: world.path, USERPROFILE: home, LOCALAPPDATA: join(home, "AppData/Local"), APPDATA: join(home, "AppData/Roaming"), TEMP: join(home, "AppData/Local/Temp"), TMP: join(home, "AppData/Local/Temp"), TMPDIR: join(home, "AppData/Local/Temp") };
     delete env.Path;
+    for (const name of Object.keys(env)) if (/^(ANTHROPIC|CLAUDE|CODEX)_/.test(name)) delete env[name];
     const child = spawn(POWERSHELL, [...args.slice(0, -1), PROCESSES + args.at(-1)], { env, stdio: ["ignore", "pipe", "pipe"] });
     const out = [], bad = [];
     child.stdout.on("data", (d) => out.push(d)); child.stderr.on("data", (d) => bad.push(d));
@@ -164,6 +166,33 @@ test("each way to ask a database gives the same", async (t) => {
   await t.test("Python", async () => assert.deepEqual(await ask(only("python", PYTHON) + delimiter + system), want));
   await t.test("node", async () => assert.deepEqual(await ask(only("node", process.execPath) + delimiter + system), want));
   await t.test("what Windows has itself", { skip: !here && !process.env.OWN_SQLITE }, async () => assert.deepEqual(await ask(system), want));
+});
+
+test("an agent's own program tells how much of its plan is used", async () => {
+  const folder = join(at("claude").home, "programs"), usual = world.path, tells = fileURLToPath(new URL("stage/tells.py", import.meta.url)), names = ["claude", "codex", "agy", "muse"];
+  mkdirSync(folder);
+  for (const name of names) {
+    writeFileSync(join(folder, name), `#!/bin/sh\nexec '${PYTHON}' '${tells}' ${name} "$@"\n`); // npm lays such a one beside the other on Windows as well.
+    chmodSync(join(folder, name), 0o755);
+    if (here) writeFileSync(join(folder, `${name}.cmd`), `@"${PYTHON}" "${tells}" ${name} %*\r\n`);
+  }
+  const kept = join(at("muse").home, ".local/share/muse/model-catalog");
+  mkdirSync(kept, { recursive: true });
+  writeFileSync(join(kept, "one.json"), JSON.stringify({ rows: [{ model_id: "other", context_limit: 5 }, { model_id: "made-up-1", context_limit: 262144 }] }, null, 1));
+  const said = {};
+  world.path = folder + delimiter + usual;
+  try {
+    for (const name of names) {
+      at(name);
+      const { size = null, plan } = await agentOf(terminal(name)).tells(terminal(name), "made-up-1", false);
+      said[name] = [size, plan?.name, ...(plan?.limits ?? []).map((one) => `${one.of} ${one.minutes} ${Math.round(one.share * 100)}`)];
+    }
+  } finally { world.path = usual; }
+  world.path = folder + delimiter + usual;
+  writeFileSync(join(at("agy").home, "older"), "");
+  try { assert.deepEqual(await agentOf(terminal("agy")).tells(terminal("agy"), null), {}); } finally { world.path = usual; }
+  assert.deepEqual(said, { claude: [200000, "Max", " 300 32", " 10080 61", "Opus 10080 12"], codex: [null, "Plus", " 300 84", " 10080 41"],
+    agy: [null, "", "Gemini 300 26", "Gemini 10080 61", "Claude and GPT 10080 4"], muse: [262144, "", " 300 8", " 10080 23"] });
 });
 
 test("a picture comes over, and a typed folder and what is installed are found", async () => {

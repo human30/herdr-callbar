@@ -60,6 +60,9 @@ export class Talk extends Transcript {
     if (last?.kind === kind && last.growing) { last.text += text; this.revision++; } else if (text) this.push({ kind, text, growing: true });
   }
 
+  /** So much of what the model can hold was sent and answered last, in tokens. */
+  filled(used) { if (used > 0) this.context = { used, window: null }; }
+
   /** Starts from nothing. */
   over() { this.entries.length = 0; this.revision++; }
 

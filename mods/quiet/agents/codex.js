@@ -2,7 +2,9 @@
 // not done by the program in the terminal but by a server in the background, which all of them share.
 // Then nothing says which conversation stands in which terminal, but when it began and its words.
 import { Transcript } from "../from-herdr-chat/parse.js";
+import { limit, planName, tell } from "../plan.js";
 import { ask, born, same } from "../source.js";
+import { parsed } from "../talk.js";
 
 const FIND = { sh: `own= # The server may be a child of the terminal that was first.
 for p in "$1" $kids $grand; do case "$(ps -ww -o args= -p "$p" 2>/dev/null) " in *" app-server "*) ;; *) own="$own $p" ;; esac; done
@@ -43,4 +45,19 @@ async function find(terminal) {
   return open.map(({ place }, n) => ({ place, sure: alone && n === 0 })).slice(0, 8);
 }
 
-export default { key: "codex", name: "Codex", known: /codex/, find, log: () => new Transcript("codex"), fork: (name, place) => [name, "fork", place.slice(-42, -6)] };
+// It notes its limits with every answer. Between answers its server for other programs tells them.
+const ASK = { sh: `home=$(given "$1" CODEX_HOME); [ -d "$home" ] && export CODEX_HOME="$home"
+program codex && talk "$2" '"id":2[,}]' '"id":2[,}]' app-server`,
+  power: String.raw`$env:CODEX_HOME = given 'CODEX_HOME'; $run = program 'codex'; if ($run) { talk $run $a[1] '"id":2' '"id":2' @('app-server') }` };
+const SAID = [{ id: 1, method: "initialize", params: { clientInfo: { name: "herdr_quiet", version: "1" } } }, { method: "initialized" }, { id: 2, method: "account/rateLimits/read" }].map((one) => JSON.stringify(one)).join("\n");
+
+const planOf = (all) => ({ name: planName(all.planType ?? all.plan_type), limits: [all.primary, all.secondary].flatMap((one) => (one
+  ? limit(one.usedPercent ?? one.used_percent, one.windowDurationMins ?? one.window_minutes, (one.resetsAt ?? one.resets_at ?? 0) * 1000) : [])).sort((a, b) => a.minutes - b.minutes) });
+
+async function tells(terminal) {
+  const answer = (await tell(terminal, ASK, SAID)).map(parsed).find((row) => row?.id === 2);
+  return answer?.result?.rateLimits ? { plan: planOf(answer.result.rateLimits) } : /authentication required/.test(answer?.error?.message ?? "") ? { plan: null } : {};
+}
+const noted = (log) => (log?.limits?.primary || log?.limits?.secondary ? { plan: planOf(log.limits), at: log.limitsTimestamp } : null);
+
+export default { key: "codex", name: "Codex", known: /codex/, find, tells, noted, log: () => new Transcript("codex"), fork: (name, place) => [name, "fork", place.slice(-42, -6)] };

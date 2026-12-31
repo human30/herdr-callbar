@@ -39,6 +39,9 @@ const KO = {
   // A question on the way
   besideHint: "여기서 나눈 말은 원래 대화에 남지 않아요", besideAsk: "지금까지의 대화를 알고 답해요", besideOpens: "지금까지의 대화를 이어받고 있어요…", besideWrite: "따로 물어보기",
   besideFirst: "대화가 시작된 뒤에 물어볼 수 있어요", besideNot: "btw 대화를 열지 못했어요", besideOver: "이 btw 대화는 끝났어요", swap: "반대쪽으로 옮기기", closeBeside: "btw 닫기",
+  // How full it is, and what is left of the plan
+  context: "컨텍스트", quota: "요금제 쿼터", planOf: "{0} 요금제 쿼터", used: "{0} 사용", tokens: "{0} 토큰", tokensOf: "{0} / {1} 토큰", guessed: "전체 크기는 짐작한 값이에요",
+  weekly: "주간 한도", days: "{0}일 한도", hours: "{0}시간 한도", resets: "{0} 뒤에 초기화돼요", checked: "{0} 전 확인", checkedNow: "방금 확인",
   // Writing
   write: "무엇을 할까요?", attach: "파일 붙이기", send: "보내기", stop: "멈추기", call: "말로 시키기",
   queued: "차례를 기다려요", sending: "보내는 중", notSent: "보내지 못했어요. {0}", answerFirst: "먼저 위의 물음에 답해 주세요",
@@ -77,6 +80,8 @@ const EN = {
   changedAsk: "The question has changed. Please look again", stuck: "The answer may not have arrived. Check the terminal",
   besideHint: "Nothing said here goes into the main chat", besideAsk: "It knows the chat so far", besideOpens: "Taking over the chat so far…", besideWrite: "Ask on the side",
   besideFirst: "It can be asked once the chat has begun", besideNot: "The side chat did not open", besideOver: "This side chat has ended", swap: "Move to the other side", closeBeside: "Close btw",
+  context: "Context", quota: "Plan usage", planOf: "{0} plan usage", used: "{0} used", tokens: "{0} tokens", tokensOf: "{0} of {1} tokens", guessed: "the size is a guess",
+  weekly: "Weekly limit", days: "{0}-day limit", hours: "{0}-hour limit", resets: "Resets in {0}", checked: "checked {0} ago", checkedNow: "checked just now",
   write: "What shall we do?", attach: "Attach a file", send: "Send", stop: "Stop", call: "Talk to it",
   queued: "Waiting its turn", sending: "Sending", notSent: "Not sent. {0}", answerFirst: "Answer the question above first",
   notStopped: "It has not stopped yet", notAttached: "The file was not attached. {0}",
@@ -104,4 +109,11 @@ export const ago = (ms) => {
   const minutes = Math.floor(ms / 60000);
   return minutes < 1 ? say("now") : minutes < 60 ? say("min", minutes)
     : minutes < 1440 ? say("hour", Math.floor(minutes / 60)) : say("day", Math.floor(minutes / 1440));
+};
+
+/** How long it still is until something. */
+export const lasts = (ms) => {
+  const minutes = Math.max(1, Math.round(ms / 60000)), hours = Math.floor(minutes / 60), days = Math.floor(hours / 24);
+  const some = (name, n) => (n ? [say(name, n)] : []);
+  return (days ? [...some("day", days), ...some("hour", hours % 24)] : [...some("hour", hours), ...some("min", minutes % 60)]).join(" ");
 };

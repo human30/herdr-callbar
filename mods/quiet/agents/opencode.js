@@ -1,6 +1,7 @@
 // OpenCode, 1 and 2: a database for all conversations. A message there has its parts in rows of their
 // own, which change as a tool runs. OpenCode 1 doesn't tell Herdr how it is doing.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
+import { count } from "../plan.js";
 import { ask, onWindows, quote, Rows, same } from "../source.js";
 import { inside, parsed, Retold } from "../talk.js";
 
@@ -175,6 +176,9 @@ function question(screen) {
   return { kind: "permission", text: (text.length ? text : [lines[title].replace(/^\s*△ /, "")]).join("\n"), options: options.map(([name, keys, then], n) => ({ key: String(n + 1), text: name, keys, then })) };
 }
 
+/** "940 (0%)  ctrl+p commands", in its last lines. */
+const fills = (screen) => { const [, used, share] = /(?:^|\s)([\d.,]+[km]?) \((\d+)%\)(?:\s|$)/i.exec(screen.trimEnd().split("\n").slice(-4).join("\n")) ?? []; return share ? { used: count(used), share: Number(share) / 100 } : null; };
+
 // OpenCode 2 has a word for the copy only in its small screen and for its server, which names the new one.
 const FORK = `id=$("$1" api session.fork --param "sessionID=$2" -d '{}' | sed -n 's/.*"data":{[^{}]*"id":"\\([A-Za-z0-9_]*\\)".*/\\1/p')
 [ -n "$id" ] && exec "$1" --session "$id"`;
@@ -187,7 +191,7 @@ function fork(name, place, on) {
 }
 
 export default {
-  key: "opencode", name: "OpenCode", known: /^opencode\d?$/, find, open: rowsOf, log: () => new Log(), question, fork,
+  key: "opencode", name: "OpenCode", known: /^opencode\d?$/, find, open: rowsOf, log: () => new Log(), question, fills, fork,
   title: (text) => { const name = /^OC \| (.*)$/.exec(text)?.[1] ?? ""; return UNNAMED.test(name) ? "" : name; },
   stop: ["esc", "esc"],
   state: (screen) => (/△ Permission required|△ (Always allow|Reject permission)|↑↓ select\s+enter submit/.test(screen) ? "blocked" : /\besc (again to )?interrupt/.test(screen) ? "working" : "idle"),

@@ -1,7 +1,7 @@
 // OpenCode, 1 and 2: a database for all conversations. A message there has its parts in rows of their
 // own, which change as a tool runs. OpenCode 1 doesn't tell Herdr how it is doing.
 import { fromDataUrl } from "../from-herdr-chat/parse.js";
-import { ask, quote, Rows, same } from "../source.js";
+import { ask, onWindows, quote, Rows, same } from "../source.js";
 import { inside, parsed, Retold } from "../talk.js";
 
 const SHAPE = "select ifnull(group_concat(name), '') from sqlite_master where name in ('session', 'session_v2', 'session_part')";
@@ -32,13 +32,14 @@ const UNNAMED = /^(New|Child) session - /;
 
 /** Which conversation is open: OpenCode 2 names its ids to Herdr, and both put its name into the
  * terminal's title, cut short where it is long. */
-export async function find(terminal) {
+export async function find(terminal, any = false) {
   const rows = [];
   let base = "";
   for (const line of await ask(terminal, FIND, SHAPE, LATEST("TABLE"))) {
     const row = parsed(line);
     if (row) rows.push({ ...row, base }); else base = line;
   }
+  if (any) return rows.filter((row) => row.id).slice(0, 8).map((row) => ({ place: `${row.base}\t${row.id}`, sure: false })); // The latest first.
   const began = (rows.find((row) => row.began)?.began ?? 0) * 1000 - 3000;
   const shown = /^OC \| (.*)$/.exec(terminal.title ?? "")?.[1] ?? "";
   const named = (title) => Boolean(title) && (title === shown || title === terminal.report?.title || (shown.endsWith("…") && title.startsWith(shown.slice(0, -1))));
@@ -174,8 +175,19 @@ function question(screen) {
   return { kind: "permission", text: (text.length ? text : [lines[title].replace(/^\s*△ /, "")]).join("\n"), options: options.map(([name, keys, then], n) => ({ key: String(n + 1), text: name, keys, then })) };
 }
 
+// OpenCode 2 has a word for the copy only in its small screen and for its server, which names the new one.
+const FORK = `id=$("$1" api session.fork --param "sessionID=$2" -d '{}' | sed -n 's/.*"data":{[^{}]*"id":"\\([A-Za-z0-9_]*\\)".*/\\1/p')
+[ -n "$id" ] && exec "$1" --session "$id"`;
+
+function fork(name, place, on) {
+  const [, table, , id] = place.split("\t");
+  if (table !== "session_v2") return [name, "--session", id, "--fork"];
+  if (onWindows(on)) return `$id = (& ${name} api session.fork --param sessionID=${id} -d '{}' | ConvertFrom-Json).data.id; if ($id) { & ${name} --session $id }`;
+  return ["sh", "-c", FORK, "sh", name, id];
+}
+
 export default {
-  key: "opencode", name: "OpenCode", known: /^opencode\d?$/, find, open: rowsOf, log: () => new Log(), question,
+  key: "opencode", name: "OpenCode", known: /^opencode\d?$/, find, open: rowsOf, log: () => new Log(), question, fork,
   title: (text) => { const name = /^OC \| (.*)$/.exec(text)?.[1] ?? ""; return UNNAMED.test(name) ? "" : name; },
   stop: ["esc", "esc"],
   state: (screen) => (/△ Permission required|△ (Always allow|Reject permission)|↑↓ select\s+enter submit/.test(screen) ? "blocked" : /\besc (again to )?interrupt/.test(screen) ? "working" : "idle"),

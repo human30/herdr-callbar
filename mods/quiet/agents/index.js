@@ -2,7 +2,8 @@
 // the record of a conversation, and what the lines in it mean.
 //
 //   known     what its program is called
-//   find      where the record is: [{ place, sure }], the likeliest first
+//   find      where the record is: [{ place, sure }], the likeliest first. Asked for `any`, it need not
+//             be sure: the one that is looked for can be told by what was said in it
 //   open      how it is read as it grows (from a file by lines, unless it says otherwise)
 //   log       what turns its lines into a conversation
 //   title     what the conversation is called, from the terminal's title, where that says more
@@ -10,6 +11,11 @@
 //   state     how it is doing, from its screen and title, for one that doesn't tell Herdr. `stop` are
 //             the keys that stop such a one
 //   run       how it is started, for one that Herdr has no way to start
+//   fork      how it is started on a copy of a conversation, given its name, that one's record and the
+//             machine: the words of a command, or a line for PowerShell. An agent has none when it can't,
+//             or won't while the first one is open.
+//             `copies` is for one that makes the copy only once it runs: what to type for it, and what
+//             its screen shows then
 import { Record } from "../source.js";
 import agy from "./antigravity.js";
 import claude from "./claude.js";
@@ -45,6 +51,13 @@ function startedAs(terminal) {
 function namesOf(terminal) {
   const names = [terminal?.report?.app, terminal?.foreground?.name, terminal?.program?.key, startedAs(terminal)[0]];
   return names.filter(Boolean).map(bare);
+}
+
+/** What to type to start one more of an agent that runs in a terminal: opencode2, if it is that one. Some
+ * call themselves something else once they run, and say so in `program`. */
+export function nameOf(terminal, agent) {
+  const name = bare(startedAs(terminal)[0]);
+  return agent.program ?? (agent.known.test(name) ? name : agent.run?.[0] ?? agent.key);
 }
 
 const CHORE = /^(acp|agents?|attach|auth|completion|config|console|cron|dashboard|db|debug|desktop|doctor|exec|export|gateway|github|help|import|insights|install|kanban|login|logout|logs|ls|mcp|memory|models?|pairing|plugins?|profiles?|providers?|run|serve|server|sessions?|setup|skills?|stats|status|tools?|trace|uninstall|update|upgrade|version|web|webhooks?|whoami)$/;

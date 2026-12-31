@@ -71,6 +71,6 @@ class Log extends Retold {
 }
 
 export default {
-  key: "pi", name: "Pi", known: /^pi$/, find, log: () => new Log(),
+  key: "pi", name: "Pi", known: /^pi$/, find, log: () => new Log(), fork: (name, place) => [name, "--fork", place],
   title: (text) => text.split(" - ").slice(1, -1).join(" - "), // "π - its name - the folder", where it has a name.
 };

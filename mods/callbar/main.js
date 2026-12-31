@@ -59,6 +59,15 @@ export default class Callbar extends View {
     });
   }
 
+  get state() { return this.now; }
+
+  /** Over the `quiet` layout's page the bar says when it is there, so that the page can make room. */
+  set state(state) {
+    this.now = state;
+    const over = this.live() || Boolean(state.message);
+    if (placement() && over !== Boolean(shared("callbar.over"))) setShared("callbar.over", over);
+  }
+
   live() {
     return ["starting", "talking", "rejoining"].includes(this.state.status);
   }

@@ -4,26 +4,13 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex, Input, InputState } from "gpui-base";
 import { closeOverlay, openOverlay, panes, props, run, spaces } from "herdr";
 import { agentOf } from "./agents/index.js";
-import { Chat } from "./chat.js";
+import { Chat, written } from "./chat.js";
 import { choice, colors, everyone, icon, isPinned, moved, showing, spinner, terminalOf, titleOf } from "./look.js";
 import { startable, openStart } from "./start.js";
 import { say } from "./words.js";
 
 /** @param {{ terminal: string | null, tab: string }} about */
 export const openMenu = (about) => openOverlay({ mod: "quiet", kind: "popup", width: 236, props: { part: "menu", ...about } });
-
-/** A conversation to paste elsewhere: what was said, without the work in between. */
-export function written(log, title, name, cut = false) {
-  const out = [`# ${title}`, ...(cut ? [say("cutOff")] : [])];
-  let last = "";
-  const says = (who, text) => { if (who !== last) out.push(`## ${who}`); last = who; out.push(text.trim()); };
-  for (const { kind, text, answer } of log.entries) {
-    if (kind === "user" && text?.trim()) says(say("me"), text);
-    if ((kind === "assistant" || kind === "question") && text?.trim()) says(name, text);
-    if (kind === "question" && answer) says(say("me"), answer);
-  }
-  return `${out.join("\n\n")}\n`;
-}
 
 export class Menu {
   constructor(cx) {
@@ -131,7 +118,7 @@ export class Menu {
       const { address, agent } = this.about(), chat = new Chat(address);
       await chat.look();
       if (chat.state !== "ready") { this.tell(chat.trouble || say("noLog"), cx, 4000); return; }
-      cx.write_to_clipboard(written(chat.log, titleOf(agent), agent.program.name, chat.record.cut));
+      cx.write_to_clipboard([`# ${titleOf(agent)}`, ...(chat.record.cut ? [say("cutOff")] : []), written(chat.entries, agent.program.name)].join("\n\n") + "\n");
       this.tell(say("copied"), cx);
     });
   }

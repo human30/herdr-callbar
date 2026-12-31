@@ -18,4 +18,7 @@ foreach ($p in $pids) {
 }
 if ($a[1]) { newest (Get-ChildItem -LiteralPath ($home1 + '/projects/' + ($a[1] -replace '[^A-Za-z0-9]', '-')) -Filter '*.jsonl') 6 | ForEach-Object { say (fwd $_.FullName) } }` };
 
-export default { key: "claude", name: "Claude Code", known: /claude/, find: (terminal) => places(terminal, FIND, terminal.foreground?.cwd ?? ""), log: () => new Transcript("claude") };
+const idOf = (place) => place.split("/").pop().replace(/\.jsonl$/, "");
+
+export default { key: "claude", name: "Claude Code", known: /claude/, find: (terminal) => places(terminal, FIND, terminal.foreground?.cwd ?? ""),
+  log: () => new Transcript("claude"), fork: (name, place) => [name, "--resume", idOf(place), "--fork-session"] };

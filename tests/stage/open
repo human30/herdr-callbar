@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Opens herdr-app with the quiet layout on the made-up stage, and nothing of yours: its own home, its
-# own core, its own agents. Usage: open <herdr-app> <folder> [dark|light] [busy|ask] [ko|en]
+# own core, its own agents. Usage: open <herdr-app> <folder> [dark|light] [busy|ask|btw] [ko|en]
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); app=$1; root=$2
 python3 "$here/set.py" "$root" "${4:-ask}" "${5:-ko}"

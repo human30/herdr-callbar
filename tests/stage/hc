@@ -2,7 +2,8 @@
 """A made-up herdr-core to try the mods on: what `hc` answers, from the world in $STAGE/world.json.
 
 It keeps no terminals. The app gets the list of them, their status and their labels, and can add one,
-label one and end one, on paper; `exec --on` runs here, in that machine's own folder
+label one and end one, on paper; a Claude started beside another one answers what the world has for it
+under "answers"; `exec --on` runs here, in that machine's own folder
 $STAGE/machines/<name>; what is sent and pressed is written to $STAGE/told.jsonl. A machine that has no
 terminals stands in the world under "machines", with its state and how long it takes to answer.
 """
@@ -43,11 +44,12 @@ def start(params):
     on, argv, cwd = params.get("on"), params.get("argv") or ["zsh"], params.get("cwd") or os.environ["HOME"]
     address = f"{on}/" * bool(on) + f"t{time.time_ns() // 1000000 % 1000000}"
     name = next((a for a in argv if a in AGENTS), "zsh")
+    pid = 100000 + time.time_ns() % 100000
     change(lambda all: all.append({
-        "address": address, "argv": argv, "name": None, "parent": None, "state": "live", "cols": 100, "rows": 40, "pid": 1, "keep": True,
+        "address": address, "argv": argv, "name": None, "parent": None, "state": "live", "cols": 100, "rows": 40, "pid": pid, "keep": True,
         "labels": params.get("labels") or {}, "title": "", "status_ms": int(time.time() * 1000),
         "status": {"state": "idle", "app": name} if name in AGENTS else None,
-        "foreground": {"pid": 1, "name": name, "argv": [name], "cwd": cwd}}))  # fmt: skip
+        "foreground": {"pid": pid, "name": name, "argv": argv[argv.index(name):] if name in argv else [name], "cwd": cwd}}))  # fmt: skip
     return {"address": address}
 
 
@@ -64,6 +66,38 @@ def label(params):
 def end(params):
     change(lambda all: all.__setitem__(slice(None), [t for t in all if t["address"] != params["terminal"]]))
     return {}
+
+
+def answer(address, text):
+    """What a Claude that stands beside another one does with a question: it goes on in a copy of the record."""
+    one = terminal(address)
+    on = address.split("/")[0] if "/" in address else None
+    home = os.path.join(STAGE, "machines", on) if on else os.environ["HOME"]
+    folder, ident = os.path.join(home, ".claude/projects/-work"), f"beside-{address.split('/')[-1]}"
+    path, args = os.path.join(folder, ident + ".jsonl"), one["foreground"]["argv"]
+    with open(os.path.join(home, f".claude/sessions/{one['pid']}.json"), "w", encoding="utf-8") as handle:
+        json.dump({"pid": one["pid"], "sessionId": ident}, handle)
+    lines = []
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as handle:
+            lines = handle.readlines()
+    elif "--resume" in args:
+        with open(os.path.join(folder, args[args.index("--resume") + 1] + ".jsonl"), encoding="utf-8") as handle:
+            lines = handle.readlines()
+    asked = sum("[/btw " in line for line in lines) and sum('"beside"' in line for line in lines)
+
+    def turn(state, *entries):
+        lines.extend(json.dumps(entry, ensure_ascii=False) + "\n" for entry in entries)
+        with open(path + ".new", "w", encoding="utf-8") as handle:
+            handle.writelines(lines)
+        os.replace(path + ".new", path)
+        change(lambda all: [t.update(status={**t["status"], "state": state}, status_ms=int(time.time() * 1000)) for t in all if t["address"] == address])
+
+    turn("working", {"type": "user", "message": {"role": "user", "content": text}})
+    time.sleep(1.5)
+    answers = world().get("answers") or ["…"]
+    content = [{"type": "text", "text": answers[asked % len(answers)]}]
+    turn("done", {"type": "assistant", "beside": True, "message": {"id": f"beside{asked}", "role": "assistant", "content": content}})
 
 
 def tell(**what):
@@ -167,8 +201,16 @@ def main(args):
     if args[:1] == ["ls"]:
         return print(json.dumps({"terminals": world()["terminals"]}))
     rest = args[args.index("--") + 1 :] if "--" in args else [a for a in args[1:] if not a.startswith("--")]
+    if args[:1] == ["answer"]:
+        return answer(*args[1:])
+    if args[:1] == ["run"]:
+        given = [args[n + 1] for n, a in enumerate(args[: args.index("--")]) if a == "--label"]
+        params = {"argv": rest, "labels": dict(one.split("=", 1) for one in given)}
+        params |= {k: args[args.index(f"--{k}") + 1] for k in ("on", "cwd") if f"--{k}" in args[: args.index("--")]}
+        tell(run=params)
+        return print(json.dumps(start(params)))
     if args[:1] == ["read"]:
-        return print(json.dumps({"text": world().get("screens", {}).get(rest[0], "")}))
+        return print(json.dumps({"text": world().get("screens", {}).get(rest[0], "❯")}))
     if args[:1] in (["send"], ["keys"], ["interrupt"], ["put"]):
         tell(**{args[0]: rest})
         refused = world().get("refuse", {}).get(args[0])
@@ -177,6 +219,8 @@ def main(args):
             sys.exit(1)
         if args[0] == "put":
             return print(json.dumps({"path": f"/tmp/herdr-core/stage/files/{os.path.basename(rest[1])}", "bytes": 1}))
+        if args[0] == "send" and (terminal(rest[0]) or {}).get("labels", {}).get("quiet.beside"):
+            subprocess.Popen([sys.executable, __file__, "answer", *rest[:2]], start_new_session=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
         return print(json.dumps({"outcome": "stopped"}))
     print("{}")
     return None

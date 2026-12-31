@@ -75,9 +75,31 @@ To go back, press `Herdr's own look` at the bottom left, or pick `main` in the s
 | Middle | The conversation, as wide as the window allows. Tool work is folded to one line; press it for the commands, the output and the changed lines. Press a picture to enlarge it |
 | Permission card | The choices exactly as they stand on the agent's screen. If the question changes while you press, nothing is sent and you see the new one |
 | Box | Enter sends, Shift+Enter starts a new line. Attach files with `+` or by dropping them, and pictures by pasting. The phone starts a call |
+| `/btw` and a question | Opens a chat beside the conversation, for a question on the way. See [below](#a-question-on-the-way) |
 | Top right | `Terminal` shows the live terminal. The button beside it opens Herdr's changes and files |
 
 Conversations are drawn from the records the agents keep themselves. They are read and never changed. From another machine they come through Herdr's own connection, and they go nowhere else. Pictures in a conversation are copied to `~/.config/herdr-app/data/quiet`, because Herdr only draws files from its own folder, and are deleted after a week.
+
+### A question on the way
+
+Type `/btw` and a question (or `/side`) in the box, also while the agent works. The question and its answer show in a pane of their own on the left, and the conversation goes on undisturbed beside it.
+
+![A side chat open beside the conversation](docs/quiet-btw.png)
+
+- Ask as many more questions there as you like. The agent knows all that was said in the conversation up to then.
+- Nothing said there goes into the conversation, and the first agent never hears of it.
+- `×` closes it at any time, even in the middle of an answer. The button beside it moves the pane to the other side, and it stays there. In a narrow window the pane takes the whole page until you close it.
+- It works the same with every agent in the list below, whether or not that agent has a `/btw` of its own. Typed in the terminal, `/btw` still does what the agent makes of it.
+
+What happens behind it: a second one of the same agent starts in the same folder, in a terminal without a tab. So it uses your plan like any other conversation, and its record stays in the agent's own history. It is told to only answer, and to change nothing unless you ask it to there. Where it needs a permission, it asks in the pane.
+
+| Agent | What the second one knows |
+|---|---|
+| Claude Code, Codex, OpenCode, Pi, Grok | Everything: it goes on in a copy of the conversation. Tried with the real programs on Linux, with a made-up model |
+| Antigravity | The same. Written from its documentation, not run |
+| Hermes, Kimi, Freehand, Muse Code, GitHub Copilot, Cursor | What was said: a fresh one is given the last 20,000 letters of the conversation, without the output of tools. Tried with the real Hermes 0.19 and Kimi |
+
+If a copy can't be made, a fresh one is told instead.
 
 ### Agents it can read
 

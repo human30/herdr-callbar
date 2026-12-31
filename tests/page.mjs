@@ -10,14 +10,17 @@ import { fileURLToPath } from "node:url";
 
 const kit = `
 const element = (name = "") => {
-  const node = { $name: name, $kids: [], $id: "", $click: null, $text: "" };
+  const node = { $name: name, $kids: [], $id: "", $click: null, $down: {}, $text: "" };
   const self = new Proxy(node, { get(_t, name) {
     if (name in node || typeof name === "symbol") return node[name];
     return (...args) => {
-      if (name === "child") node.$kids.push(args[0]);
-      else if (name === "children") node.$kids.push(...args[0]);
+      if (name === "child" || name === "children") for (const kid of name === "child" ? args : args[0]) {
+        if (kid === null || typeof kid !== "object" && typeof kid !== "string") throw new Error("child(value) expects an element or a string"); // As the real one does.
+        node.$kids.push(kid);
+      }
       else if (name === "id") node.$id = args[0];
       else if (name === "on_click") node.$click = args[0];
+      else if (name === "on_mouse_down") node.$down[args[0]] = args[1];
       else if (name === "when") { if (args[0]) args[1](self); }
       return self;
     };
@@ -28,11 +31,11 @@ export const div = () => element(), h_flex = div, v_flex = div;
 export const svg = (path) => element(path), image = svg;
 export class View {}
 export const TextView = { markdown: (id, text) => element("markdown").id(id).child(text) };
-export const Textarea = { new: () => element("textarea") };
-export const TextareaState = { new: () => ({ $on: {}, $value: "", on(name, body) { this.$on[name] = body; }, value() { return this.$value; }, set_value(v) { this.$value = v; }, focus() {} }) };
+export const Textarea = { new: () => element("textarea") }, Input = { new: () => element("input") };
+export const TextareaState = { new: () => ({ $on: {}, $value: "", on(name, body) { this.$on[name] = body; }, value() { return this.$value; }, set_value(v) { this.$value = v; }, set_selected_range() {}, focus() {} }) }, InputState = TextareaState;
 export const ScrollHandle = { new: () => ({ scroll_to_item() {}, content_size: () => ({ height: 0 }), viewport_size: () => ({ height: 0 }), offset: () => ({ y: 0 }) }) };
 `;
-const names = "agents spaces panes terminals focused layout theme settings run exec hc home appHome checking props window nextCommand openOverlay closeOverlay pickFiles pickFolder setAgentOrder knownAgents placement shared setShared";
+const names = "agents spaces panes terminals focused layout theme settings run exec hc home appHome checking props window nextCommand openOverlay closeOverlay pickFiles pickFolder setAgentOrder knownAgents machines placement shared setShared";
 const herdr = names.split(" ").map((n) => `export const ${n} = (...a) => globalThis.world.${n}(...a);`).join("\n");
 const hooks = `
 const made = ${JSON.stringify({ "gpui-kit": kit, "gpui-base": kit, herdr })};
@@ -85,7 +88,7 @@ const world = globalThis.world = {
 const cx = {
   notified: 0, notify() { this.notified++; }, sleep: (ms) => new Promise((done) => setTimeout(done, ms / 50)),
   spawn(body) { const going = Promise.resolve(body(cx)); cx.last = going; return going; },
-  timer: { every() {} },
+  timer: { every() {}, after(ms, body) { setTimeout(() => body(cx), ms / 50); } }, focus_handle: () => ({ focus() {} }), write_to_clipboard(text) { cx.copied = text; },
 };
 const mod = (name) => import(new URL(`../mods/quiet/${name}`, import.meta.url));
 const { split, cells, measure } = await mod("text.js");
@@ -100,6 +103,10 @@ const { Talk } = await mod("talk.js");
 const { sizeOf, fit } = await mod("pictures.js");
 const { Chat } = await mod("chat.js");
 const { Page } = await mod("page.js");
+const { Side } = await mod("side.js");
+const { Menu } = await mod("menu.js");
+const { Start } = await mod("start.js");
+const { say } = await mod("words.js");
 
 const all = (el, found = []) => { if (el && typeof el === "object") { found.push(el); el.$kids?.forEach((k) => all(k, found)); } return found; };
 const texts = (el) => all(el).flatMap((e) => e.$kids.filter((k) => typeof k === "string"));
@@ -467,6 +474,148 @@ test("what was refused comes back into the box", async () => {
   assert.deepEqual(world.told.at(-1), ["send", "t1", "'/there/a shot.png' look at this"]);
   assert.deepEqual([page.input.value(), page.chat.files.length, page.chat.waiting.length], ["look at this", 1, 0]);
   world.refuse = "";
+});
+
+/** The stage's terminals in their projects, as Herdr tells of them. */
+function desk(t, { machines = [{ name: null, layout: "ready" }], known = async () => [] } = {}) {
+  const before = { ...world };
+  t.after(() => { for (const one of terminals) delete one.labels["herdr.pinned"]; Object.assign(world, before); });
+  const mine = terminals.filter((one) => !one.address.startsWith("more/"));
+  const name = { shop: "쇼핑몰", notes: "메모", orders: "주문 서버" };
+  world.ran = []; world.told = []; world.named = {}; world.order = null;
+  world.spaces = () => Object.entries(name).map(([id, called]) => {
+    const tabs = [...new Set(mine.filter((one) => one.labels["herdr.space"] === id).map((one) => one.labels["herdr.tab"]))];
+    return { id, name: called, folder: "", machine: id === "orders" ? "vps" : null, tabs: tabs.map((tab) => ({ id: tab, name: world.named[tab] ?? "1", named: tab in world.named })) };
+  });
+  world.panes = () => mine.map((one) => ({ pane: `pane-${one.address}`, terminal: one.address, tab: one.labels["herdr.tab"], cwd: one.foreground.cwd, name: null, focused: false, program: one.program ?? { key: "shell", name: "zsh", shell: true } }));
+  world.agents = () => agents.map((a) => ({ ...a, tab_name: world.named[a.tab] ?? "1", pinned: Boolean(terminal(a.address).labels["herdr.pinned"]), focused: false }));
+  world.machines = () => machines;
+  world.knownAgents = known;
+  world.setAgentOrder = (order) => { world.order = order; };
+  world.closeOverlay = () => { world.ran.push("shut"); };
+}
+/** A menu on one of them. */
+function menu(address, more = {}) {
+  world.props = () => ({ overlay: "o", terminal: address, tab: terminal(address).labels["herdr.tab"], ...more });
+  world.ran = [];
+  return new Menu(cx);
+}
+const lines = (view) => all(view.render(cx)).filter((e) => e.$click).map((e) => e.$id);
+
+test("a right click offers what fits the one that it is on", (t) => {
+  desk(t);
+  const first = ["rename", "pin", "again", "view"], last = ["copy-chat", "copy-folder", "close"];
+  assert.deepEqual(lines(menu("t1")), [...first, ...last]);
+  assert.deepEqual(lines(menu("t3")), [...first, "stop", ...last]); // It works.
+  assert.deepEqual(lines(menu("t5")), [...first, "copy-folder", "close"]); // A terminal without an agent.
+  world.layout = () => ({ id: "root", children: [{ id: "view", active: "terminals" }] });
+  assert.ok(texts(menu("t1").render(cx)).includes(say("openChat")));
+  assert.ok(!lines(menu("t5")).includes("view"));
+  assert.deepEqual(lines(menu("t1", { tab: "gone" })), []);
+});
+
+test("a name goes where Herdr's own lists show it, and a pin to the terminal", (t) => {
+  desk(t);
+  const name = (address, text) => { const view = menu(address); press(view.render(cx), "rename"); view.input.set_value(text); press(view.render(cx), "save"); return world.ran; };
+  assert.deepEqual(name("t1", " 결제 "), ["shut", ["tab.rename", { id: "shop-a", name: "결제" }]]);
+  assert.deepEqual(name("t1", "결제 화면 빠르게 하기"), ["shut"]); // As it is called anyway.
+  world.named["shop-a"] = "결제";
+  assert.deepEqual(name("t1", ""), ["shut", ["tab.rename", { id: "shop-a", name: "" }]]);
+  const panes = world.panes;
+  world.panes = () => [...panes(), { ...panes()[0], pane: "beside", terminal: null }];
+  assert.deepEqual(name("t1", "x"), ["shut", ["pane.rename", { pane: "pane-t1", name: "x" }]]);
+  press(menu("t1").render(cx), "pin");
+  assert.deepEqual(world.ran, ["shut", ["terminal.pin", { terminal: "t1", pinned: true }]]);
+  terminal("t1").labels["herdr.pinned"] = "1";
+  press(menu("t1").render(cx), "pin");
+  assert.deepEqual(world.ran[1], ["terminal.pin", { terminal: "t1", pinned: false }]);
+});
+
+test("closing asks first where something would end", (t) => {
+  desk(t);
+  press(menu("t1").render(cx), "close"); // Nothing runs, and its project has others.
+  assert.deepEqual(world.ran, ["shut", ["tab.close", { id: "shop-a", confirmed: true }]]);
+  const view = menu("t3");
+  press(view.render(cx), "close");
+  assert.deepEqual(world.ran, []);
+  assert.ok(texts(view.render(cx)).includes(say("endsWork")) && texts(view.render(cx)).includes(say("logStaysOn", say("thisMac"))));
+  view.key({ key: "enter" }, cx);
+  assert.deepEqual(world.ran[1], ["tab.close", { id: "shop-b", confirmed: true }]);
+  const last = menu("vps/t4");
+  press(last.render(cx), "close");
+  assert.ok(texts(last.render(cx)).includes(say("endsSpace", "주문 서버")));
+  press(last.render(cx), "cancel");
+  assert.deepEqual(world.ran, ["shut"]);
+  // In a tab with others only its own pane closes.
+  const panes = world.panes;
+  world.panes = () => [...panes(), { ...panes()[0], pane: "beside", terminal: null }];
+  press(menu("t1").render(cx), "close");
+  assert.deepEqual(world.ran[1], ["pane.close", { pane: "pane-t1" }]);
+});
+
+test("a conversation is copied as what was said, and stopped or started again in its place", async (t) => {
+  desk(t, { known: async () => [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }, { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: false }] });
+  const view = menu("t1");
+  press(view.render(cx), "copy-chat");
+  await until(() => view.step === "told");
+  assert.ok(cx.copied.startsWith("# 결제 화면 빠르게 하기\n\n## 나\n\n") && cx.copied.includes("\n## Claude Code\n\n") && cx.copied.includes("| 상품 목록 |"));
+  assert.ok(!cx.copied.includes("tool_use") && texts(view.render(cx)).includes(say("copied")));
+  await until(() => world.ran.includes("shut"));
+  press(menu("t3").render(cx), "stop");
+  await cx.last;
+  assert.deepEqual([world.told, world.ran], [[["interrupt", "t3"]], ["shut"]]);
+  press(menu("t1").render(cx), "again");
+  await cx.last;
+  assert.deepEqual(world.ran.at(-1), ["tab.new", { space: "shop", folder: terminal("t1").foreground.cwd, argv: ["claude"] }]);
+  press(menu("t3").render(cx), "again"); // Not installed there: the list opens, at the same place.
+  await cx.last;
+  assert.deepEqual(world.ran.at(-1).props, { part: "start", space: "shop", folder: terminal("t3").foreground.cwd });
+  press(menu("t5").render(cx), "again");
+  assert.deepEqual(world.ran.slice(1), [["tab.new", { space: "shop", folder: terminal("t5").foreground.cwd }], ["layout.select", { stack: "view", child: "terminals" }]]);
+});
+
+test("a new one starts on the machine that was picked, and none holds up the others", async (t) => {
+  const claude = { key: "claude", name: "Claude Code", run: ["claude"], installed: true };
+  const known = ({ on }) => (on === "slow" ? new Promise(() => {}) : on === "vps" ? Promise.reject(new Error("no")) : Promise.resolve([claude, { ...claude, key: "pi", installed: false }]));
+  desk(t, { known, machines: [{ name: null, layout: "ready" }, { name: "off", layout: "unavailable" }, { name: "slow", layout: "ready" }, { name: "vps", layout: "ready" }] });
+  world.props = () => ({ overlay: "o", space: "notes" });
+  const view = new Start(cx), shown = () => lines(view);
+  await until(() => shown().includes("start-claude"));
+  assert.deepEqual(shown(), ["node-", "node-slow", "node-vps", "place", "start-terminal", "start-claude", "start-muse"]); // The one that is off can't be picked, and says so.
+  assert.ok(texts(view.render(cx)).includes(say("offline")));
+  press(view.render(cx), "start-claude");
+  assert.deepEqual(world.ran, ["shut", ["tab.new", { space: "notes", argv: ["claude"] }]]);
+  press(view.render(cx), "node-slow");
+  assert.deepEqual([shown().at(-1), texts(view.render(cx)).includes(say("looking"))], ["start-terminal", true]);
+  await until(() => texts(view.render(cx)).includes(say("slow", "slow")));
+  world.ran = [];
+  press(view.render(cx), "start-terminal"); // Without a project there, in the home folder.
+  assert.deepEqual(world.ran.slice(1), [["space.new", { machine: "slow", folder: "" }], ["layout.select", { stack: "view", child: "terminals" }]]);
+  press(view.render(cx), "node-vps");
+  await until(() => texts(view.render(cx)).includes(say("notLooked")));
+  assert.ok(texts(view.render(cx)).includes("주문 서버") && shown().includes("again"));
+  // Another folder is typed there, and has to be one.
+  press(view.render(cx), "place"); press(view.render(cx), "place-other");
+  view.input.set_value("~/nowhere"); view.input.$on.submit({}, cx);
+  await until(() => view.wrong);
+  assert.ok(texts(view.render(cx)).includes(say("noFolder")));
+  view.input.set_value("~/srv"); view.input.$on.submit({}, cx);
+  await until(() => !view.typing);
+  view.key({ key: "down" }, cx); world.ran = []; view.key({ key: "enter" }, cx);
+  assert.deepEqual(world.ran[1], ["space.new", { machine: "vps", folder: join(STAGE, "machines/vps/srv") }]);
+});
+
+test("what is pinned stands on top, once", (t) => {
+  desk(t);
+  for (const address of ["t6", "t5", "vps/t4"]) terminal(address).labels["herdr.pinned"] = "1";
+  world.focus = "t1";
+  const view = new Side(cx).render(cx), rows = all(view).map((e) => e.$id).filter((id) => /^(chat|tab|project)-/.test(id));
+  assert.deepEqual(rows, ["tab-shop-c", "chat-t6", "chat-vps/t4", "project-shop", "chat-t1", "chat-t3", "project-notes", "chat-t2"]);
+  assert.deepEqual(world.order, ["t6", "vps/t4", "t1", "t3", "t2"]);
+  const down = (id) => { all(view).find((e) => e.$id === id).$down.right(); return world.ran.at(-1).props; };
+  assert.deepEqual(down("chat-t6"), { part: "menu", terminal: "t6", tab: "notes-b" });
+  assert.deepEqual(down("tab-shop-c"), { part: "menu", terminal: "t5", tab: "shop-c" });
+  assert.deepEqual(down("project-notes"), { tab: "space", target: { id: "notes" } });
 });
 
 test("sizes of pictures", () => {

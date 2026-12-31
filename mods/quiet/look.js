@@ -2,7 +2,7 @@
 import { div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { theme, layout, agents, focused, panes, terminals, settings, spaces } from "herdr";
-import { agentOf, atChore } from "./agents/index.js";
+import { agentOf, atChore, programOf } from "./agents/index.js";
 import { stateOf } from "./states.js";
 
 /** @returns {Record<string, `#${string}`>} */
@@ -27,6 +27,18 @@ export function pressable(t, id, name, tip, action, { size = 28, mark = 16, colo
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
     .on_click((e, cx) => action(cx, e)).child(icon(name, mark, color));
 }
+
+/** One line of a menu. `at` marks the one that the keyboard stands on. */
+export function choice(t, id, mark, text, action, { at = false, hint = "", color = t.foreground, height = 33 } = {}) {
+  return h_flex().id(id).h(height).px(9).gap(10).flex_none().items_center().rounded(8).cursor_pointer()
+    .when(at, (el) => el.bg(t.hover)).hover((s) => s.bg(t.hover))
+    .on_click((_e, cx) => action(cx))
+    .child(typeof mark === "string" ? icon(mark, 15, color === t.foreground ? t.muted : color) : mark)
+    .child(div().flex_1().min_w(0).truncate().text_size(13.3).text_color(color).child(text))
+    .when(Boolean(hint), (el) => el.child(div().flex_none().text_size(11.5).text_color(t.dim).child(hint)));
+}
+/** Where the keyboard goes from line `at` of so many, or -1 when the key is not one that goes anywhere. */
+export const moved = (key, at, many) => (key === "down" ? (at + 1) % many : key === "up" ? (at + many - (at < 0 ? 0 : 1)) % many : -1);
 
 export const spinner = (size, color) => icon("spinner", size, color).spin(900);
 
@@ -59,8 +71,8 @@ export function everyone() {
     const { space, tab } = spaceOf.get(pane.tab) ?? {};
     return [{
       address: pane.terminal, untold: true, app: null, tab: pane.tab, tab_name: tab?.name ?? "", space: space?.id ?? "",
-      pane_name: pane.name ?? null, title: terminal.title ?? pane.title ?? "", focused: Boolean(pane.focused),
-      program: { key: agent.key, name: agent.name, icon: agent.key === "freehand" ? null : `icons/${agent.key}.svg`, tint: true }, ...stateOf(pane.terminal),
+      pinned: isPinned(pane.terminal), pane_name: pane.name ?? null, title: terminal.title ?? pane.title ?? "", focused: Boolean(pane.focused),
+      program: programOf(agent), ...stateOf(pane.terminal),
     }];
   });
   return [...told, ...rest];
@@ -82,7 +94,10 @@ export function titleOf(agent) {
   if (space?.tabs.find((tab) => tab.id === agent.tab)?.named) return agent.tab_name;
   const own = agentOf(terminalOf(agent.address))?.title;
   const said = own ? own(agent.title ?? "") : (agent.title ?? "").replace(/^[^\p{L}\p{N}/~"'(\[]+/u, "").replace(/\s[|·—-]\s[^|·—-]*$/u, "").trim();
-  return said && !IDLE_TITLE.test(said) ? said : agent.program.name;
+  // Herdr calls a terminal by its address until the program in it says more.
+  return said && !IDLE_TITLE.test(said) && !`/${agent.address}`.endsWith(`/${said}`) ? said : agent.program.name;
 }
 
 export const terminalOf = (address) => terminals().find((one) => one.address === address) ?? null;
+/** Herdr keeps a pin on the terminal itself, so that every window of it shows the same. */
+export const isPinned = (address) => Boolean(terminalOf(address)?.labels?.["herdr.pinned"]);

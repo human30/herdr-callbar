@@ -218,12 +218,25 @@ def terminal(address, program, status, title, cwd, pid, ago, **more):
             "foreground": {"pid": pid, "name": program, "argv": [program], "cwd": cwd}}  # fmt: skip
 
 
+def installed(home, names):
+    """Programs that do nothing, for the list of agents that can be started."""
+    os.makedirs(f"{home}/bin", exist_ok=True)
+    for name in names:
+        write(f"{home}/bin/{name}", "#!/bin/sh\n")
+        os.chmod(f"{home}/bin/{name}", 0o755)
+    for name in (".profile", ".bashrc", ".zshrc"):
+        write(f"{home}/{name}", f'PATH="{home}/bin:$PATH"\n')
+
+
 def stage(root, scene):
     home, vps = f"{root}/home", f"{root}/machines/vps"
     shop, notes = f"{home}/work/shop", f"{home}/work/notes"
     for folder in (shop, notes, f"{vps}/srv"):
         os.makedirs(folder, exist_ok=True)
     chart(f"{shop}/docs/load-time.png")
+    installed(home, ["claude", "codex", "agy", "opencode", "hermes", "muse"])
+    installed(vps, ["claude", "opencode"])
+    installed(f"{root}/machines/lab", ["codex", "pi"])
     claude(home, 90001, "11111111-1111-4111-8111-111111111111", payment(shop))
     working = busy()
     if scene == "busy":
@@ -254,6 +267,7 @@ def stage(root, scene):
     world = {
         "terminals": agents,
         "screens": {"vps/t4": PERMISSION if vps_status == "blocked" else ""},
+        "machines": [{"name": "lab", "state": "connected"}, {"name": "studio", "state": "unreachable"}],
         "docs": {"": doc([("shop", "쇼핑몰", shop), ("notes", "메모", notes)]), "vps": doc([("orders", "주문 서버", "/srv/shop")])},
     }  # fmt: skip
     write(f"{root}/world.json", json.dumps(world, ensure_ascii=False, indent=1))

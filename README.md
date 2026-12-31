@@ -70,6 +70,8 @@ To go back, press `Herdr's own look` at the bottom left, or pick `main` in the s
 | Where | What it does |
 |---|---|
 | Left | Your conversations by project, and which are working, waiting for you or done. One on another machine has that machine's name |
+| `New chat` | Pick the machine (this computer, or any that Herdr is connected to), then the folder on it, then a plain terminal or one of the agents installed there. A machine that is offline says so, and a slow one keeps nothing else waiting |
+| Right-click on a conversation | Rename it, pin it to the top, start the same agent once more in the same place, turn between chat and terminal, stop what it does, copy what was said or its folder's path, close it. The name and the pin are Herdr's own, so its other views show them too. Closing ends the agent, and asks first while it works; the agent's own record of the conversation stays |
 | Middle | The conversation, as wide as the window allows. Tool work is folded to one line; press it for the commands, the output and the changed lines. Press a picture to enlarge it |
 | Permission card | The choices exactly as they stand on the agent's screen. If the question changes while you press, nothing is sent and you see the new one |
 | Box | Enter sends, Shift+Enter starts a new line. Attach files with `+` or by dropping them, and pictures by pasting. The phone starts a call |

@@ -36,6 +36,9 @@ const KO = {
   // Asking
   permission: "{0} 허락을 기다려요", question: "{0} 물어봐요", yes: "허락", no: "거절", other_answer: "다른 답은 터미널에서",
   changedAsk: "그사이 질문이 바뀌었어요. 다시 봐 주세요", stuck: "답이 전해지지 않은 것 같아요. 터미널에서 확인해 주세요",
+  // A question on the way
+  besideHint: "여기서 나눈 말은 원래 대화에 남지 않아요", besideAsk: "지금까지의 대화를 알고 답해요", besideOpens: "지금까지의 대화를 이어받고 있어요…", besideWrite: "따로 물어보기",
+  besideFirst: "대화가 시작된 뒤에 물어볼 수 있어요", besideNot: "btw 대화를 열지 못했어요", besideOver: "이 btw 대화는 끝났어요", swap: "반대쪽으로 옮기기", closeBeside: "btw 닫기",
   // Writing
   write: "무엇을 할까요?", attach: "파일 붙이기", send: "보내기", stop: "멈추기", call: "말로 시키기",
   queued: "차례를 기다려요", sending: "보내는 중", notSent: "보내지 못했어요. {0}", answerFirst: "먼저 위의 물음에 답해 주세요",
@@ -72,6 +75,8 @@ const EN = {
   code: "Code", copy: "Copy", copied: "Copied", image: "The picture did not load",
   permission: "{0} asks to be allowed", question: "{0} has a question", yes: "Allow", no: "Deny", other_answer: "Another answer: in the terminal",
   changedAsk: "The question has changed. Please look again", stuck: "The answer may not have arrived. Check the terminal",
+  besideHint: "Nothing said here goes into the main chat", besideAsk: "It knows the chat so far", besideOpens: "Taking over the chat so far…", besideWrite: "Ask on the side",
+  besideFirst: "It can be asked once the chat has begun", besideNot: "The side chat did not open", besideOver: "This side chat has ended", swap: "Move to the other side", closeBeside: "Close btw",
   write: "What shall we do?", attach: "Attach a file", send: "Send", stop: "Stop", call: "Talk to it",
   queued: "Waiting its turn", sending: "Sending", notSent: "Not sent. {0}", answerFirst: "Answer the question above first",
   notStopped: "It has not stopped yet", notAttached: "The file was not attached. {0}",

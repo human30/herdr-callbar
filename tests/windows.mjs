@@ -33,6 +33,7 @@ const world = globalThis.world = {
 const cx = { notify() {}, spawn(body) { cx.last = Promise.resolve(body(cx)); return cx.last; } };
 const mod = (name) => import(new URL(`../mods/quiet/${name}`, import.meta.url));
 const { shell, onWindows, same, Record, Rows } = await mod("source.js");
+const { powerLine } = await mod("windows.js");
 const { agentOf, atChore, open } = await mod("agents/index.js");
 const { Chat } = await mod("chat.js");
 const { look } = await mod("pictures.js");
@@ -99,6 +100,25 @@ test("which one is open is known where an agent says so, and left to the screen 
   at("claude"); one.foreground.pid = 99999999;
   assert.deepEqual((await agentOf(one).find(one)).map((found) => [found.place.split("/").pop().slice(0, 8), found.sure]), [["01cccccc", false]]);
   one.foreground.pid = pid;
+});
+
+test("an agent is started on a copy of a conversation, and the copy is found by what was said in it", async () => {
+  const folder = join(at("claude").home, "started here"), told = join(folder, "told.py"), run = (line, path = world.path) => {
+    const env = { ...process.env, PATH: path, PYTHONUTF8: "1" };
+    delete env.Path;
+    return execFileSync(POWERSHELL, ["-NoLogo", "-NoProfile", "-Command", `[Console]::OutputEncoding = [Text.Encoding]::UTF8; ${line}`], { env }).toString().trim();
+  };
+  mkdirSync(folder);
+  writeFileSync(told, "import json, sys\nprint(json.dumps(sys.argv[1:], ensure_ascii=False))\n");
+  assert.deepEqual(JSON.parse(run(powerLine([PYTHON, told, "--fork", "C:/a b/it's ‘so’.jsonl", "$x;y"]))), ["--fork", "C:/a b/it's ‘so’.jsonl", "$x;y"]);
+
+  const kind = agentOf(terminal("opencode")), place = "C:/opencode.db\tsession_v2\t1\tses_1";
+  writeFileSync(join(folder, "opencode2.ps1"), "if ($args[0] -eq 'api') { '{~data~:{~id~:~ses_new~}}'.Replace('~', [string][char]34); [Console]::Error.WriteLine($args -join ' ') } else { $args -join ' ' }\n");
+  assert.equal(run(`Set-ExecutionPolicy Bypass -Scope Process -ErrorAction SilentlyContinue; ${kind.fork("opencode2", place, "pc")}`, folder + delimiter + world.path), "--session ses_new");
+  for (const name of ["agy", "opencode", "opencode2"]) {
+    at(name);
+    assert.ok((await agentOf(terminal(name)).find(terminal(name), true)).length > 0, name);
+  }
 });
 
 test("a record is read from where it was left, a long one from its end", async () => {

@@ -2,7 +2,7 @@
 // read with sh.
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { appendFileSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
@@ -42,6 +42,7 @@ const world = globalThis.world = {
     world.told.push([args[0], ...rest]);
     if (world.refuse) return { code: 1, stdout: "", stderr: JSON.stringify({ error: { message: world.refuse } }) };
     world.after?.(args[0], rest);
+    if (args[0] === "run") return { code: 0, stdout: JSON.stringify(world.start(args.slice(0, args.indexOf("--")), rest)), stderr: "" };
     return { code: 0, stdout: JSON.stringify({ outcome: "stopped", path: `/there/${rest[1]?.split("/").pop()}` }), stderr: "" };
   },
 };
@@ -63,6 +64,7 @@ const { Talk } = await mod("talk.js");
 const { sizeOf, fit } = await mod("pictures.js");
 const { Chat } = await mod("chat.js");
 const { Page } = await mod("page.js");
+const { Beside } = await mod("beside.js");
 const { Side } = await mod("side.js");
 const { Menu } = await mod("menu.js");
 const { Start } = await mod("start.js");
@@ -434,6 +436,167 @@ test("what was refused comes back into the box", async () => {
   assert.deepEqual(world.told.at(-1), ["send", "t1", "'/there/a shot.png' look at this"]);
   assert.deepEqual([page.input.value(), page.chat.files.length, page.chat.waiting.length], ["look at this", 1, 0]);
   world.refuse = "";
+});
+
+/** Lets agents be started beside another, and answer there. A copy of Claude Code's goes on in the record
+ * that it was made from. */
+let count = 0;
+function side(t, { answer = "2.6초예요.", starts = () => true } = {}) {
+  const kept = { focus: "t1", told: [], ran: [], refuse: "", after: null, start: null, run: world.run };
+  const mine = [];
+  Object.assign(world, kept, {
+    start: (options, argv) => {
+      const labels = Object.fromEntries(options.flatMap((one, n) => (one === "--label" ? [options[n + 1].split("=")] : [])));
+      const on = options.includes("--on") ? `${options[options.indexOf("--on") + 1]}/` : "", address = `${on}s${++count}`, name = argv.slice(4), pid = 770000 + count;
+      const runs = starts(name), at = Math.max(0, name.findIndex((one) => /^(claude|opencode2?|kimi|hermes)$/.test(one)));
+      mine.push({ address, options, argv, name });
+      terminals.push({ address, argv, title: "", status: null, report: null, records: {}, program: null, labels, state: "live", foreground: runs
+        ? { pid, name: name[at], argv: name.slice(at), cwd: options[options.indexOf("--cwd") + 1] } : { pid, name: "bash", argv: ["/bin/bash", "-i"], cwd: "/" } });
+      world.screens[address] = runs ? "❯" : "bash: no such program\n$";
+      return { address };
+    },
+    after: (what, [address, text]) => {
+      const one = mine.find((made) => made.address === address);
+      if (what !== "send" || !one || one.name[0] !== "claude" || !answer) return;
+      const home = join(STAGE, "home/.claude"), file = join(home, "projects/-work", `${address}.jsonl`);
+      if (!one.asked) writeFileSync(file, one.name.includes("--resume") ? readFileSync(join(home, "projects/-work", `${one.name[2]}.jsonl`)) : "");
+      writeFileSync(join(home, "sessions", `${terminal(address).foreground.pid}.json`), JSON.stringify({ sessionId: address }));
+      one.asked = true;
+      appendFileSync(file, [{ type: "user", message: { role: "user", content: text } }, { type: "assistant", message: { id: `${address}${text}`, role: "assistant", content: [{ type: "text", text: answer }] } }].map((e) => JSON.stringify(e) + "\n").join(""));
+    },
+  });
+  t.after(() => { Object.assign(world, kept); for (const one of mine) { const at = terminals.findIndex((other) => other.address === one.address); if (at >= 0) terminals.splice(at, 1); } });
+  return mine;
+}
+/** Lets the page look, as it does every moment, until something holds. */
+const looks = (page, check) => until(() => { if (page.aside.chat) page.aside.chat.readAt = 0; page.tick(cx); return check(); });
+const talk = (chat) => chat.blocks().filter((b) => b.kind === "user" || b.kind === "assistant").map((b) => b.text);
+
+test("a question on the way is answered beside the conversation, in a copy of it", async (t) => {
+  const made = side(t), page = new Page(cx);
+  await until(() => page.chat.state === "ready");
+  const { chat } = page, before = talk(chat);
+  page.input.set_value("/btw 3G에서는?");
+  page.send(cx);
+  const beside = page.side();
+  assert.deepEqual([page.input.value(), beside.opening, beside.waiting.map((one) => one.text), page.aside.chat === beside], ["", true, ["3G에서는?"], true]);
+  await looks(page, () => talk(beside).length === 2);
+  const [{ options, name, address }] = made, mark = beside.mark;
+  assert.deepEqual(name, ["claude", "--resume", "11111111-1111-4111-8111-111111111111", "--fork-session"]);
+  assert.deepEqual(options, ["run", "--bg", "--json", "--no-parent", "--no-notify", "--cwd", terminal("t1").foreground.cwd, "--label", "quiet.beside=t1", "--label", `quiet.mark=${mark}`]);
+  const sent = world.told.filter(([what]) => what === "send");
+  assert.ok(sent.length === 1 && sent[0][1] === address && sent[0][2].startsWith(`[btw ${mark}]\nThis is a side question`) && sent[0][2].endsWith(`\n[/btw ${mark}]\n\n3G에서는?`));
+  assert.deepEqual(talk(beside), ["3G에서는?", "2.6초예요."]);
+  page.aside.input.set_value("/btw 와이파이는?"); // It is there already.
+  page.aside.send(cx);
+  await looks(page, () => talk(beside).length === 4);
+  assert.deepEqual(world.told.at(-1), ["send", address, "와이파이는?"]);
+  page.input.set_value("/side 하나 더");
+  page.send(cx);
+  await looks(page, () => talk(beside).length === 6);
+  assert.equal(made.length, 1);
+  chat.lookedAt = 0; // The first one is looked for again, and is still itself.
+  await chat.refresh(cx);
+  assert.deepEqual([talk(chat), chat.place.split("/").pop()], [before, "11111111-1111-4111-8111-111111111111.jsonl"]);
+
+  const shown = page.render(cx);
+  assert.ok(all(shown).some((e) => e.$id === "beside") && texts(shown).includes("2.6초예요.") && texts(shown).includes("바뀐 파일 2개"));
+  assert.equal(all(shown).filter((e) => e.$id === "call").length, 1);
+  page.room = page.aside.room = { width: 600, height: 600 };
+  assert.ok(!texts(page.render(cx)).includes("바뀐 파일 2개"), "where there is no room for both, the one that was opened shows");
+
+  const again = new Page(cx); // Herdr was closed meanwhile.
+  await looks(again, () => again.side()?.entries.length);
+  assert.deepEqual([again.side().address, talk(again.side())], [address, talk(beside)]);
+  press(again.render(cx), "shut");
+  assert.deepEqual([world.ran, again.side(), again.aside.chat], [[["terminal.kill", { terminal: address }]], null, null], "it is gone at once, though Herdr still lists it");
+  assert.ok(!all(again.render(cx)).some((e) => e.$id === "beside"));
+});
+
+test("where a conversation can't be copied, a fresh one is told what was said", async (t) => {
+  const made = side(t, { answer: "", starts: (name) => !name.includes("--fork-session") }), page = new Page(cx);
+  await until(() => page.chat.state === "ready");
+  page.input.set_value("/btw");
+  page.send(cx);
+  await page.side().opened;
+  assert.deepEqual([made.map((one) => one.name.length), world.told.filter(([what]) => what === "send")], [[4, 1], []], "nothing is asked yet");
+  assert.deepEqual(world.ran, [["terminal.kill", { terminal: made[0].address }]]);
+  page.aside.input.set_value("왜 그래?");
+  page.aside.send(cx);
+  await until(() => world.told.at(-1)[0] === "send");
+  const [, address, text] = world.told.at(-1), { mark } = page.side();
+  assert.equal(address, made[1].address);
+  assert.ok(text.startsWith(`[btw ${mark}]\nThis is a side question about a conversation that goes on elsewhere`) && text.includes("## 나\n\n결제 화면이 너무 늦게 떠.") && text.includes("| 상품 목록 |") && text.endsWith(`[/btw ${mark}]\n\n왜 그래?`));
+  assert.ok(text.length < 21000);
+  terminal(address).foreground = { pid: 1, name: "bash", argv: ["/bin/bash"], cwd: "/" }; // It ended, and left its shell.
+  page.aside.input.set_value("rm -rf x");
+  page.aside.send(cx);
+  await cx.last;
+  assert.notEqual(world.told.at(-1)[2], "rm -rf x", "no question becomes a command");
+  assert.ok(texts(page.render(cx)).includes(say("besideOver")));
+});
+
+test("a side chat that does not open says why and can be tried again", async (t) => {
+  let works = false;
+  const made = side(t, { starts: () => works }), page = new Page(cx);
+  page.input.set_value("/btw too early");
+  page.send(cx);
+  assert.deepEqual([page.chat.trouble, page.input.value(), made.length], [say("besideFirst"), "/btw too early", 0]);
+  await until(() => page.chat.state === "ready");
+  page.send(cx);
+  await until(() => page.side().trouble);
+  assert.ok(page.side().trouble.includes("bash: no such program"));
+  assert.deepEqual([page.aside.input.value(), page.side().waiting.length, made.length], ["too early", 0, 2]);
+  works = true;
+  page.aside.send(cx);
+  await looks(page, () => talk(page.side()).length === 2);
+  assert.deepEqual(talk(page.side()), ["too early", "2.6초예요."]);
+});
+
+test("what stands beside a conversation ends with it", async (t) => {
+  const made = side(t), page = new Page(cx);
+  await until(() => page.chat.state === "ready");
+  await new Beside(page.chat).openUp(cx);
+  const [{ address }] = made, first = terminal("t1");
+  page.sweep();
+  first.state = "exited";
+  page.sweep();
+  assert.deepEqual(world.ran, [], "it may come back in a moment");
+  page.lost.set(address, Date.now() - 20000);
+  page.sweep();
+  first.state = "live";
+  assert.deepEqual(world.ran, [["terminal.kill", { terminal: address }]]);
+});
+
+test("each agent's own way to copy a conversation", () => {
+  const kind = (name) => agentOf({ argv: [name] }), id = "0199aaaa-bbbb-7ccc-8ddd-eeeeffff0000";
+  const forks = [
+    ["claude", `/h/.claude/projects/-w/${id}.jsonl`, ["--resume", id, "--fork-session"]], ["codex", `/h/.codex/sessions/2026/12/29/rollout-2026-12-29T10-00-00-${id}.jsonl`, ["fork", id]],
+    ["grok", `/h/.grok/sessions/w/${id}/updates.jsonl`, ["--resume", id, "--fork-session"]], ["pi", "/h/a b.jsonl", ["--fork", "/h/a b.jsonl"]],
+    ["opencode", "/h/opencode.db\tsession\t0\tses_1", ["--session", "ses_1", "--fork"]], ["agy", `/h/.gemini/antigravity-cli/brain/${id}/.system_generated/logs/transcript_full.jsonl`, ["--conversation", id]],
+  ];
+  for (const [name, place, args] of forks) assert.deepEqual(kind(name).fork(name, place, null), [name, ...args]);
+  const { copies } = kind("agy"), place = forks.at(-1)[1];
+  assert.ok(copies.shows(`Forked conversation.\nTo go back, use: /resume 0199aaaa-bbbb-\n7ccc-8ddd-eeeeffff0000`, place) && !copies.shows("> /fork", place));
+  for (const name of ["kimi", "hermes", "muse", "freehand", "cursor-agent", "copilot"]) assert.equal(kind(name).fork, undefined, name);
+
+  const folder = mkdtempSync(join(STAGE, "bin-")), program = join(folder, "opencode2"); // It really runs.
+  writeFileSync(program, `#!/bin/sh\nif [ "$1" = api ]; then [ "$2 $3 $4" = "session.fork --param sessionID=ses_1" ] && echo '{"data":{"id":"ses_new","fork":{"sessionID":"ses_1"}}}'; else echo "$@"; fi\n`);
+  chmodSync(program, 0o755);
+  const go = (id) => { const [command, ...args] = kind("opencode2").fork("opencode2", `/h/opencode.db\tsession_v2\t1\t${id}`, null); return execFileSync("sh", ["-c", `${args[1]}; true`, ...args.slice(2)], { env: { PATH: `${folder}:${process.env.PATH}` } }).toString().trim() || command; };
+  assert.deepEqual([go("ses_1"), go("ses_2")], ["--session ses_new", "sh"]);
+});
+
+test("an agent beside another starts in the user's own shell", async (t) => {
+  const made = side(t), page = new Page(cx);
+  await until(() => page.chat.state === "ready");
+  await new Beside(page.chat).openUp(cx);
+  const [command, ...args] = made[0].argv, home = mkdtempSync(join(STAGE, "home-"));
+  writeFileSync(join(home, ".profile"), "claude() { printf '[%s]' \"$@\"; }\n"); // As an alias or a changed PATH would be.
+  for (const shell of ["/bin/bash", "/bin/sh"]) {
+    const out = execFileSync(command, [...args, "it's a $b"], { env: { PATH: process.env.PATH, HOME: home, SHELL: shell }, input: "exit\n", stdio: ["pipe", "pipe", "ignore"] }).toString();
+    assert.ok(out.includes("[--resume][11111111-1111-4111-8111-111111111111][--fork-session][it's a $b]"), `${shell}: ${out}`);
+  }
 });
 
 /** The stage's terminals in their projects, as Herdr tells of them. */

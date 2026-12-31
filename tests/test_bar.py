@@ -89,12 +89,16 @@ class Bar(CallCase):
         self.voice.user("테스트 돌려 줘")
         self.voice.wants("Run the tests")
         self.shows("테스트 돌려 줘", "Claude Code · 일하는 중")
+        self.assertTrue(self.do("look")["shared"]["callbar.over"])  # So that the page makes room.
         self.do("click", "call")
         until(lambda: self.do("look")["status"] == "ended")
+        self.assertFalse(self.do("look")["shared"]["callbar.over"])
         self.voice.problem = __import__("callbar").Problem("signed_out")
         self.do("command", "toggle")
         self.shows("codex login")
-        self.assertEqual(self.do("click", "dismiss")["text"], [])
+        self.assertTrue(self.do("look")["shared"]["callbar.over"])
+        gone = self.do("click", "dismiss")
+        self.assertEqual((gone["text"], gone["shared"]["callbar.over"]), ([], False))
 
     def test_what_went_wrong_is_said(self):
         self.voice.problem = __import__("callbar").Problem("signed_out")

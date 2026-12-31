@@ -58,7 +58,7 @@ class Stage(unittest.TestCase):
     def test_it_speaks_english_too(self):
         stage = tempfile.mkdtemp(prefix="quiet-stage-")
         self.addCleanup(shutil.rmtree, stage, True)
-        subprocess.run([sys.executable, os.path.join(HERE, "stage", "set.py"), stage, "busy", "en"], check=True)
+        subprocess.run([sys.executable, os.path.join(HERE, "stage", "set.py"), stage, "btw", "en"], check=True)
         texts = [os.path.join(folder, name) for folder, _inner, names in os.walk(stage) for name in names if "json" in name]
         self.assertGreater(len(texts), 5)
         for path in texts:

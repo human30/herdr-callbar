@@ -76,7 +76,7 @@ class Log extends Talk {
 }
 
 export default {
-  key: "cursor", name: "Cursor", known: /^(cursor|cursor-agent)$/, find: (terminal) => places(terminal, FIND, terminal.foreground?.cwd ?? ""), open, log: () => new Log(),
+  key: "cursor", name: "Cursor", program: "cursor-agent", known: /^(cursor|cursor-agent)$/, find: (terminal) => places(terminal, FIND, terminal.foreground?.cwd ?? ""), open, log: () => new Log(),
   title: () => "",
   // It tells the terminal how it is doing in its title only: "Working…", "Waiting for you", "Ready".
   state: (_screen, title) => (/waiting for you/i.test(title) ? "blocked" : /\bworking\b/i.test(title) ? "working" : "idle"), stop: ["ctrl+c"],

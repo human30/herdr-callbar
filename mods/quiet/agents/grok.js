@@ -102,6 +102,7 @@ function question(screen) {
 
 export default {
   key: "grok", name: "Grok", known: /^(grok|grok-build)$/, find, log: () => new Log(), question,
+  fork: (name, place) => [name, "--resume", place.split("/").at(-2), "--fork-session"],
   // "⚠ Action required - ⠼ - what it does - the title - grok"
   title: (text) => text.replace(/ - grok$|^grok$/, "").replace(/^⚠ [^-]*- /, "").replace(/^[\u2800-\u28ff] - .*?( - |$)/, ""),
 };

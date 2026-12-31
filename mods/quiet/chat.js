@@ -21,6 +21,19 @@ export async function core(args) {
   throw new Error(told.slice(0, 240));
 }
 
+/** A conversation in plain words: what was said, without the work in between. */
+export function written(entries, name) {
+  const out = [];
+  let last = "";
+  const says = (who, text) => { if (who !== last) out.push(`## ${who}`); last = who; out.push(text.trim()); };
+  for (const { kind, text, answer } of entries) {
+    if (kind === "user" && text?.trim()) says(say("me"), text);
+    if ((kind === "assistant" || kind === "question") && text?.trim()) says(name, text);
+    if (kind === "question" && answer) says(say("me"), answer);
+  }
+  return out.join("\n\n");
+}
+
 export class Chat {
   constructor(address) {
     this.address = address;
@@ -38,7 +51,11 @@ export class Chat {
     this.readAt = 0;
     this.lookedAt = 0;
     this.doubted = 0;
+    this.others = new Set(); // Records that look like this one's, and are known to belong elsewhere.
   }
+
+  /** What was said, as it is shown. */
+  get entries() { return this.log?.entries ?? []; }
 
   get agent() { return everyone().find((a) => a.address === this.address) ?? null; }
   get status() { return this.agent?.status ?? null; }
@@ -103,7 +120,7 @@ export class Chat {
   /** The record of the conversation that is open. Where an agent leaves no sure sign of which one that
    * is, it is the one whose words stand on the terminal's screen. */
   async find(terminal, kind) {
-    const found = await kind.find(terminal);
+    const found = (await kind.find(terminal)).filter(({ place }) => !this.others.has(place));
     if (!found.length || found[0].sure && found.length === 1) return found[0]?.place ?? null;
     const now = kind === this.kind && this.record ? this.place : null;
     const screen = await this.read(200);
@@ -141,10 +158,10 @@ export class Chat {
 
   /** Lets go of what was sent once the record has it. */
   settle() {
-    const said = this.log.entries.filter((e) => e.kind === "user");
+    const said = this.entries.filter((e) => e.kind === "user");
     this.waiting = this.waiting.filter((one) => {
       const there = said.slice(one.after).some((e) => bare(e.text).startsWith(bare(one.text).slice(0, 200)));
-      const old = Date.now() - one.at > (this.status === "working" ? 600000 : 20000);
+      const old = one.sent && Date.now() - one.sent > (this.status === "working" ? 600000 : 20000);
       return !there && !old;
     });
   }
@@ -163,7 +180,7 @@ export class Chat {
       return Boolean(had) || turned;
     }
     if (screen === null) try { screen = await this.read(); } catch { return false; }
-    const last = this.log?.entries.at(-1); // One that doesn't say what it waits for may have asked in its record.
+    const last = this.entries.at(-1); // One that doesn't say what it waits for may have asked in its record.
     const found = asked(screen, kind, terminal?.report?.kind || (last?.kind === "question" && !last.answered ? "question" : ""));
     const same = this.question?.mark === found.mark;
     if (!same) this.question = found;
@@ -205,18 +222,32 @@ export class Chat {
     } finally { this.pressing = false; this.readAt = 0; }
   }
 
-  async send(text, files) {
-    const quoted = files.map((f) => (/[\s'"()&;$`\\]/.test(f.path) ? `'${f.path.replace(/'/g, `'\\''`)}'` : f.path));
-    const whole = [...quoted, text].filter(Boolean).join(" ");
-    const one = { text: text || files.map((f) => f.name).join(", "), files, at: Date.now(), after: this.log?.entries.filter((e) => e.kind === "user").length ?? 0 };
+  /** Sends one thing after the other, in the order in which they were written. */
+  send(text, files) {
+    const one = { text: text || files.map((f) => f.name).join(", "), files, at: Date.now(), sent: 0, after: this.entries.filter((e) => e.kind === "user").length };
     this.waiting.push(one);
     this.trouble = "";
-    try { await core(["send", "--json", "--", this.address, whole]); this.readAt = 0; return true; } catch (error) {
+    return (this.line = (this.line ?? Promise.resolve()).then(() => this.hand(one, text)));
+  }
+
+  async hand(one, text) {
+    const { files } = one;
+    const quoted = files.map((f) => (/[\s'"()&;$`\\]/.test(f.path) ? `'${f.path.replace(/'/g, `'\\''`)}'` : f.path));
+    const whole = [...quoted, text].filter(Boolean).join(" ");
+    try {
+      await this.tell(whole);
+      one.sent = Date.now();
+      this.readAt = 0;
+      return true;
+    } catch (error) {
       this.waiting = this.waiting.filter((w) => w !== one);
       this.trouble = say("notSent", error instanceof Error ? error.message : "");
       return false;
     }
   }
+
+  /** Types it to the agent. */
+  tell(whole) { return core(["send", "--json", "--", this.address, whole]); }
 
   async stop() {
     try {
@@ -242,8 +273,8 @@ export class Chat {
   /** The conversation as blocks to draw: what the user said, answers, and the work between them as
    * one block, with the changed files at the end of a turn. */
   blocks() {
-    const entries = this.log?.entries ?? [];
-    if (this.made && this.madeFor === this.log && this.madeAt === `${entries.length}:${this.log.revision}:${this.status}`) return this.made;
+    const { entries } = this;
+    if (this.made && this.madeFor === this.log && this.madeAt === `${entries.length}:${this.log?.revision}:${this.status}`) return this.made;
     const out = [];
     let tools = [], work = null;
     const end = () => {

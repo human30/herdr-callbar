@@ -10,6 +10,9 @@ const word = (text) => {
   return quoted.includes('"') ? `${quoted.replace(/"/g, "\ue000")}.Replace([char]0xE000, [char]34)` : quoted;
 };
 
+/** Runs a program with its words, as a line for PowerShell's -Command. */
+export const powerLine = (argv) => `& ${argv.map(word).map((one) => (one.endsWith("'") ? one : `(${one})`)).join(" ")}`;
+
 export const power = (script, args, on, more = {}) => exec("powershell.exe", ["-NoLogo", "-NoProfile", "-NonInteractive", "-Command", `$a = @(${args.map(word).join(", ")})\n${BASE}${script}\nexit 0`], { on, ...more });
 
 // What is said goes out as bytes: a Windows of another language would write it in its own letters.

@@ -43,4 +43,4 @@ async function find(terminal) {
   return open.map(({ place }, n) => ({ place, sure: alone && n === 0 })).slice(0, 8);
 }
 
-export default { key: "codex", name: "Codex", known: /codex/, find, log: () => new Transcript("codex") };
+export default { key: "codex", name: "Codex", known: /codex/, find, log: () => new Transcript("codex"), fork: (name, place) => [name, "fork", place.slice(-42, -6)] };

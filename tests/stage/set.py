@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Sets a made-up stage: agents, their records and what stands on their screens. Nothing in it comes
-from a real conversation. Usage: set.py <folder> [busy|ask] [ko|en]"""
+from a real conversation. Usage: set.py <folder> [busy|ask|btw] [ko|en]"""
 
 import json
 import os
@@ -51,6 +51,20 @@ export function useCardScript(ready: boolean) {{
 - 카드 회사가 답하지 않으면 [다시 시도하기](https://example.com)가 떠요
 
 하나만 정해 주세요. 주문 내역은 서버 쪽을 고쳐야 더 빨라지는데, 이번에 같이 할까요?"""
+
+
+ASIDE = [
+    """3G에서 버튼이 처음 눌리기까지 걸린 시간이에요. 고치기 전에는 **8.4초**, 지금은 **2.6초**예요.
+
+스크립트를 기다리지 않게 되면서 그만큼 줄었어요.""",
+    """세 번씩 재서 가운데 값을 썼어요.
+
+| 잰 순서 | 전 | 후 |
+|---|---:|---:|
+| 첫 번째 | 8.4초 | 2.7초 |
+| 두 번째 | 8.1초 | 2.6초 |
+| 세 번째 | 8.6초 | 2.4초 |""",
+]
 
 
 def chart(path, wide=1240, tall=520):
@@ -264,11 +278,17 @@ def stage(root, scene):
         terminal("t6", "agy", "idle", "발표 자료 순서 잡기", notes, speaker, 9000, space="notes", tab="b", app="antigravity"),
         terminal("vps/t4", "claude", vps_status, "✳ 주문 내역 빠르게 하기", "/srv/shop", 90004, 132, space="orders", tab="a", app="claude-code", kind="permission"),
     ]  # fmt: skip
+    docs = {"": doc([("shop", "쇼핑몰", shop), ("notes", "메모", notes)]), "vps": doc([("orders", "주문 서버", "/srv/shop")])}
+    if scene == "btw":  # Something was asked beside the first one. It stands in no tab.
+        asked = [user("[btw aside0]\nThis is a side question.\n[/btw aside0]\n\n느린 3G에서는 얼마나 빨라졌어?"), said(ASIDE[0]), user("그건 어떻게 쟀어?"), said(ASIDE[1])]
+        claude(home, 90007, "77777777-7777-4777-8777-777777777777", payment(shop) + asked)
+        agents.append({**terminal("t7", "claude", "done", "", shop, 90007, 20, space="", tab="", app="claude-code"), "labels": {"quiet.beside": "t1", "quiet.mark": "aside0"}})
     world = {
         "terminals": agents,
         "screens": {"vps/t4": PERMISSION if vps_status == "blocked" else ""},
+        "answers": ASIDE,  # Of one that is asked beside another.
         "machines": [{"name": "lab", "state": "connected"}, {"name": "studio", "state": "unreachable"}],
-        "docs": {"": doc([("shop", "쇼핑몰", shop), ("notes", "메모", notes)]), "vps": doc([("orders", "주문 서버", "/srv/shop")])},
+        "docs": docs,
     }  # fmt: skip
     write(f"{root}/world.json", json.dumps(world, ensure_ascii=False, indent=1))
 

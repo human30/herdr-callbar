@@ -55,4 +55,4 @@ class Log extends Talk {
   }
 }
 
-export default { key: "kimi", name: "Kimi", known: /^(kimi|kimi-code|kimicodecli)$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };
+export default { key: "kimi", name: "Kimi", program: "kimi", known: /^(kimi|kimi-code|kimicodecli)$/, find: (terminal) => places(terminal, FIND), log: () => new Log() };

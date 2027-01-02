@@ -333,7 +333,7 @@ class WhichWay(Case):
         self.assertEqual(self.problem(), "sign_in")
         self.use("/nowhere/codex")
         self.assertEqual(self.problem(), "no_codex")  # The settings name one that isn't there.
-        self.use("/bin/false")
+        self.use(sys.executable)  # It is there and runs, and it is no Codex.
         self.assertEqual(self.problem(), "codex_broken")
         self.sign_in()
         self.assertEqual(self.engine.check(), {"left": 60})

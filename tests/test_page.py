@@ -114,6 +114,20 @@ class Carrier(unittest.TestCase):
         second.join(2)
         self.assertEqual((second.is_alive(), self.launched), (False, []))
 
+    def test_an_app_that_joins_while_a_call_begins_is_told_once(self):
+        go, calling = threading.Event(), self.page._call
+        self.page._call = lambda settled: go.wait(5) and calling(settled)
+        first = self.call()
+        app = self.page.join(in_app=True)  # Before the thread of that call has come to ask it.
+        go.set()
+        self.assertEqual(self.orders(app), ["call"])
+        again = self.page.join(in_app=True)  # Another one hasn't been told yet.
+        self.assertEqual((self.orders(app), self.orders(again)), (["retire", None], ["call"]))
+        self.page.offered()
+        first.join(2)
+        self.call()
+        self.assertEqual((self.orders(again), self.launched), (["call"], []))
+
     def test_no_order_to_call_follows_a_hang_up(self):
         app = self.page.join(in_app=True)
         for _ in range(50):

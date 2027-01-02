@@ -46,6 +46,7 @@ export class Chat {
     this.trouble = "";
     this.draft = "";
     this.files = [];
+    this.back = null; // What was refused and stands in the box again: { text, files }
     this.count = 30; // How many blocks are drawn, from the end.
     this.open = new Set(); // What was unfolded.
     this.paints = new Map(); // Code that has its colors.
@@ -73,7 +74,7 @@ export class Chat {
     if (this.reading) return;
     this.reading = true;
     try {
-      const changed = await this.look();
+      const { kind } = this.gauge, changed = await this.look() || kind !== this.gauge.kind;
       const asked = await this.ask(), filled = await this.gauge.look(cx);
       if (changed || asked || filled) cx.notify();
     } finally {
@@ -88,6 +89,7 @@ export class Chat {
     const before = this.state;
     if (!terminal || (!kind && !this.agent)) { this.state = "shell"; return before !== this.state; }
     if (!kind) { this.state = "unknown"; return before !== this.state; }
+    this.gauge.of(kind);
     const pid = terminal.foreground?.pid;
     // Another program runs here now. It may go on with the same conversation, or have none yet.
     const replaced = Boolean(this.record) && (kind !== this.kind || Boolean(pid && this.pid && pid !== this.pid));
@@ -247,6 +249,7 @@ export class Chat {
   send(text, files) {
     const one = { text: text || files.map((f) => f.name).join(", "), files, at: Date.now(), sent: 0, after: this.entries.filter((e) => e.kind === "user").length };
     this.waiting.push(one);
+    this.back = null; // It went out with this one, or was thrown away.
     this.trouble = "";
     return (this.line = (this.line ?? Promise.resolve()).then(() => this.hand(one, text)));
   }
@@ -267,11 +270,17 @@ export class Chat {
     }
   }
 
-  /** Takes back what could not be sent, before what was written and attached since then. Gives the text
-   * that belongs into the box. */
+  /** Takes back what could not be sent: after what came back before it, and before what was written and
+   * attached since then. Gives the text that belongs into the box. */
   restore(text, files, since) {
-    this.files = [...files, ...this.files.filter((file) => !files.some((one) => one.path === file.path))];
-    return since.trim() && text && since.trim() !== text ? `${text}\n\n${since}` : text || since;
+    const back = this.back ?? { text: "", files: [] };
+    const older = this.files.filter((file) => back.files.includes(file)), newer = this.files.filter((file) => !back.files.includes(file));
+    this.files = [...older, ...files, ...newer].filter((file, n, all) => all.findIndex((one) => one.path === file.path) === n);
+    // Where what came back before was changed in the box, all that stands there counts as the older part.
+    const as = !back.text || since === back.text || since.startsWith(`${back.text}\n\n`), end = as ? back.text.length : since.length;
+    const first = [since.slice(0, end), text].filter((one) => one.trim()).join("\n\n"), rest = since.slice(end).replace(/^\n\n/, "");
+    this.back = { text: first, files: [...older, ...files] };
+    return !rest.trim() || rest.trim() === text ? first : first ? `${first}\n\n${rest}` : rest;
   }
 
   /** Types it to the agent. */

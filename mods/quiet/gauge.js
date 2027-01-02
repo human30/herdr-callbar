@@ -26,10 +26,19 @@ export class Gauge {
     this.askedAt = 0;
     this.askedFor = null;
     this.worked = false;
-    this.going = false;
+    this.asking = null; // The question on its way to the plan's program. An answer to an older one is for another agent.
   }
 
-  /** Another conversation begins. The plan is still the same. */
+  get going() { return this.asking !== null; }
+
+  /** Says which agent this is about. Another one has a plan of its own. */
+  of(kind) {
+    if (kind === this.kind) return;
+    if (this.kind) this.anew();
+    this.kind = kind;
+  }
+
+  /** Another conversation begins. With the same agent, the plan is still the same. */
   forget() {
     this.shown = null;
     this.shownAt = 0;
@@ -45,7 +54,6 @@ export class Gauge {
   async look(cx) {
     const { chat, first } = this, { kind } = chat;
     if (!kind || chat.state !== "ready") return false;
-    if (kind !== this.kind) { if (this.kind) this.anew(); this.kind = kind; }
     if (first.due()) cx.spawn((cx) => first.ask(cx));
     if (!kind.fills || Date.now() - this.shownAt < 4000) return false;
     this.shownAt = Date.now();
@@ -76,15 +84,16 @@ export class Gauge {
 
   async ask(cx) {
     const { chat, model, key } = this;
-    if (this.going) return;
-    this.going = true;
+    if (this.going || chat.kind !== this.kind) return; // Another agent is there, and its record is still looked for.
+    const mine = this.asking = {};
     this.askedAt = Date.now();
     this.askedFor = model;
     try {
       const { size, plan } = await chat.kind.tells(terminalOf(chat.address), model, sizes.has(key));
+      if (this.asking !== mine) return;
       if (size) sizes.set(key, size);
       if (plan !== undefined) { this.plan = plan?.limits.length ? plan : null; this.planAt = Date.now(); }
-    } catch { /* What was known stays, and says how old it is. */ } finally { this.going = false; }
+    } catch { /* What was known stays, and says how old it is. */ } finally { if (this.asking === mine) this.asking = null; }
     cx.notify();
   }
 

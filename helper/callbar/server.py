@@ -45,6 +45,7 @@ class Page:
         self._joined = threading.Event()
         self._settled = threading.Event()  # No offer is waited for. Every call gets a new one of these.
         self._settled.set()
+        self._told: Any = None  # The page that was told to call, and for which call.
 
     def join(self, in_app: bool = False) -> "queue.Queue[Optional[dict[str, Any]]]":
         tab: queue.Queue[Optional[dict[str, Any]]] = queue.Queue()
@@ -54,8 +55,7 @@ class Page:
                 tab.put(None)
                 return tab
             old, self._tab = self._tab, tab
-            if not self._settled.is_set():
-                tab.put({"do": "call"})
+            self._tell(self._settled)
         self._joined.set()
         if old:
             old.put({"do": "retire"})
@@ -77,12 +77,18 @@ class Page:
             return True
 
     def _ask(self, settled: threading.Event) -> bool:
-        """Tell the page to call, unless that was called off. So no such order follows a hang-up."""
         with self._lock:
-            if self._tab is None or settled.is_set():
-                return False
+            return self._tell(settled)
+
+    def _tell(self, settled: threading.Event) -> bool:
+        """With the lock held: tell the page to call, unless that was called off. So no such order
+        follows a hang-up, and a page that joins just now isn't told twice, which would start it over."""
+        if self._tab is None or settled.is_set():
+            return False
+        if self._told != (self._tab, settled):
+            self._told = (self._tab, settled)
             self._tab.put({"do": "call"})
-            return True
+        return True
 
     def _answers(self, settled: threading.Event) -> bool:
         """Wait for the app's offer, which can hang on the user's yes for the microphone."""

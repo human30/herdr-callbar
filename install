@@ -81,6 +81,9 @@ def install():
 
 def remove():
     helper("stop")
+    said = helper("sign-out")  # Says nothing when nobody signed in here.
+    if said:
+        print(said)
     folders = set()
     for _source, place in plan():
         if os.path.exists(place):

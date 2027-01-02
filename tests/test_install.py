@@ -78,7 +78,8 @@ class Install(unittest.TestCase):
 
         code, said = self.install()
         self.assertEqual(code, 0, said)
-        self.assertIn("Codex가 안 보여요", said)  # The settings point to a Codex that isn't there.
+        self.assertIn("설정에 적힌 Codex가 없어요: /nowhere/codex", said)
+        self.assertIn("전화 버튼을 누르면 로그인 버튼이 나와요", said)
         self.assertIn('const lang = "ko"', self.bar("lang.js"))
         self.assertFalse([f for f in self.files() if f.endswith((".pyc", ".new"))])
         for name in ("themes/quiet-night.json", "layouts/quiet.json", "mods/quiet/icons/send.svg",
@@ -99,7 +100,11 @@ class Install(unittest.TestCase):
             open(os.path.join(self.herdr, place), "w").close()  # What Herdr and the page leave there.
         self.command(sys.executable, self.helper, "language")  # Without -B, so Python leaves its own files.
         self.assertTrue([f for f in self.files() if f.endswith(".pyc")])
+        with open(os.path.join(self.home, ".config", "herdr-callbar", "sign-in.json"), "w") as handle:
+            handle.write('{"access_token": "", "refresh_token": ""}')  # One that OpenAI has ended already.
         code, said = self.install("--remove")
+        self.assertIn("Signed out.", said)
+        self.assertFalse(os.path.exists(os.path.join(self.home, ".config", "herdr-callbar", "sign-in.json")))
         self.assertEqual((code, self.files()), (0, before), said)
         self.assertFalse(os.path.exists(os.path.dirname(self.helper)))
 
@@ -152,7 +157,7 @@ class Install(unittest.TestCase):
         os.makedirs(self.env["CODEX_HOME"])
         code, said = self.run_helper("check")
         self.assertEqual(code, 1)
-        self.assertIn("codex login", said)
+        self.assertIn("ChatGPT에 로그인해 주세요", said)
 
 
 if __name__ == "__main__":

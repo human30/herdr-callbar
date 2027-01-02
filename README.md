@@ -5,7 +5,7 @@
 Makes [herdr-app](https://github.com/herdrdev/herdr-app) read like a desktop chat app. Three things that go together:
 
 - **The `quiet` layout** shows an agent's terminal as a conversation you can read, with real tables, pictures, colored code, changed files and a card for each permission it asks for.
-- **Calls** let you **talk** to the coding agents that are running. The voice is the live voice of your ChatGPT plan, through the official Codex program you are already signed in to.
+- **Calls** let you **talk** to the coding agents that are running. The voice is the live voice of your ChatGPT plan. Sign in once in your browser, and no other program is needed.
 - **Themes**: the dark `quiet-night` and the light `quiet-day`.
 
 It reads Claude Code, Codex, Antigravity, OpenCode, Muse Code, Pi, Freehand, Hermes, Cursor, GitHub Copilot, Grok and Kimi, on this computer and on another machine that Herdr is connected to ([how each was tried](#agents-it-can-read)). Calls work with any agent that reports its status to Herdr.
@@ -25,9 +25,9 @@ The pictures are the real herdr-app (on Linux) with made-up conversations. Fonts
 - herdr-app and herdr-core (made for the commands of herdr-core 0.1.23)
 - Python 3.9 or newer, and no other packages
 - macOS or Linux. For calls without a browser window on a Mac, Apple's developer tools as well. If you use `git` or Homebrew you most likely have them; if not, run `xcode-select --install`.
-- For calls only: Codex. Install it with `npm install -g @openai/codex` and sign in **with ChatGPT** in `codex login` (tested with 0.180.0).
+- For calls only: a ChatGPT plan. You sign in from the call bar, which is [unofficial](#unofficial-calls-without-codex), or Callbar uses the Codex program that you are signed in to.
 
-Without Codex, the layout and the themes work all the same. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set. OpenCode, Hermes and Cursor keep their conversations in a database, so for those it needs `sqlite3` or Python 3, which most machines have. A machine with Windows needs neither: there the PowerShell that Windows brings along does it all. That part was tried on Windows with made-up conversations, not with real agents yet.
+The layout and the themes need neither. Nothing has to be installed on the other machine: if Herdr shows its agents, you are set. OpenCode, Hermes and Cursor keep their conversations in a database, so for those it needs `sqlite3` or Python 3, which most machines have. A machine with Windows needs neither: there the PowerShell that Windows brings along does it all. That part was tried on Windows with made-up conversations, not with real agents yet.
 
 ## Install
 
@@ -49,7 +49,7 @@ git -C ~/herdr-callbar pull
 ~/herdr-callbar/install
 ```
 
-Remove (your settings stay in `~/.config/herdr-callbar`). If you are in the `quiet` layout, go back to `Herdr's own look` first.
+Remove (your settings stay in `~/.config/herdr-callbar`, and a sign-in that you made from the call bar ends). If you are in the `quiet` layout, go back to `Herdr's own look` first.
 
 ```sh
 ~/herdr-callbar/install --remove
@@ -136,7 +136,9 @@ Any other agent shows as a terminal. Where an agent leaves no sure sign of which
 
 ## Calls
 
-1. In the `quiet` layout, press the phone in the box. The call shows at the top while it lasts. The first time, macOS asks whether Callbar may use the microphone. Allow it, and from then on no window opens.
+1. In the `quiet` layout, press the phone in the box. The call shows at the top while it lasts.
+   - If it says that you have to sign in, press `Sign in`. OpenAI's page opens in your browser and says Codex ([why, and what it means](#unofficial-calls-without-codex)). Sign in there, go back to Herdr and press the phone again. This is needed once.
+   - The first time, macOS asks whether Callbar may use the microphone. Allow it, and from then on no window opens.
    - On Linux a browser tab carries the sound: allow the microphone and leave the tab open. A Mac does the same when the app can't be built or started, and the bar says why.
 2. Just talk. After about 1.4 seconds of silence, your words go to the agent you are looking at.
 3. When the agent is done, you hear the result.
@@ -161,6 +163,37 @@ For keyboard shortcuts, add them to `~/.config/herdr-app/keys.json` yourself.
 { "global": { "ctrl-shift-space": "callbar.toggle", "ctrl-shift-m": "callbar.mute" } }
 ```
 
+### Two ways to ChatGPT
+
+A call takes the first of these that works. There is nothing to set.
+
+| | 1. Your own sign-in for Callbar | 2. Codex |
+|---|---|---|
+| What you need | Nothing but a browser | The Codex program, signed in **with ChatGPT** (`codex login`) |
+| Whose way it is | [**Unofficial**](#unofficial-calls-without-codex) | OpenAI's own program. Its live voice is marked experimental |
+| When it is used | Once you have signed in with the button on the call bar | When you haven't. So if Codex is signed in already, calls just go through it |
+| Who keeps the sign-in | Callbar, in `~/.config/herdr-callbar/sign-in.json`, which only you can read | Codex |
+
+Codex is looked for on your `PATH`, in the usual places, and where Xcode keeps the one it installs for itself. If it is too old for calls, the bar says so and shows the button to sign in.
+
+The same from a terminal. `sign-out` ends the sign-in at OpenAI too, and calls go through Codex again if you have it.
+
+```sh
+python3 ~/.local/share/herdr-callbar/callbar.py sign-in
+python3 ~/.local/share/herdr-callbar/callbar.py sign-out
+```
+
+### Unofficial: calls without Codex
+
+> [!WARNING]
+> If you sign in from the call bar, Callbar calls the servers behind Codex directly. **OpenAI doesn't document or support that, and it can stop working any day.** You use it at your own risk.
+
+- **What it does.** OpenAI's page says Codex, because this sign-in uses the Codex program's public client ID. After that, Callbar asks `chatgpt.com/backend-api` for the call and for what is left of your plan. The requests are written after [Codex's public source](https://github.com/openai/codex), and each one says that it comes from `herdr-callbar`. A Codex sign-in that is already on your computer is neither read nor copied.
+- **Why it is there.** OpenAI's documented sign-in for other apps [doesn't take sound](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations), so it can't make calls.
+- **OpenAI hasn't allowed it.** It tells apps that use its documented sign-in [not to call these addresses](https://developers.openai.com/siwc/token-sharing-open-source/models-and-inference), which is why this is a sign-in of another kind. No OpenAI page known to this project permits it (checked on 2027-01-02). OpenAI may count it as breaking its [terms](https://openai.com/policies/row-terms-of-use/) and could restrict your account. Don't use an account you can't afford to lose.
+- **If it stops working,** sign in to the Codex program with ChatGPT. Calls then go through that. The layout and the themes don't depend on either.
+- **If you don't want it,** sign in to Codex instead of pressing `Sign in`. If you did already, run `sign-out` above.
+
 ### What it holds to
 
 - **Only your words allow anything.** When an agent asks for permission, the voice reads it out and waits. It never decides for you, and asks again when it did not understand. If the question changed in the meantime, your answer is not sent and you hear the new question.
@@ -182,7 +215,7 @@ Blue is working, yellow is waiting for you, green is done and red is trouble. Th
 ## Cost and limits
 
 - Calls use the limits of your ChatGPT plan: about $0.05 worth a minute, by OpenAI's documentation (December 2026). The call bar in a layout of your own shows what is left.
-- No call starts when Codex is signed in with an API key or the limit is used up. Extra credits are not touched unless you turn on `allow_credits`.
+- No call starts when the limit is used up, and none goes through a Codex that is signed in with an API key. Extra credits are not touched unless you turn on `allow_credits`.
 - A call ends after 5 quiet minutes (20 while the agent works), and after 60 minutes at the latest.
 - What the agents themselves cost stays the same.
 
@@ -190,6 +223,7 @@ Blue is working, yellow is waiting for you, green is done and red is trouble. Th
 
 - On a call, your voice, what you said, and the agent's answers and questions go to OpenAI. If an answer holds a secret, that goes too. Nothing that looks like a password is filtered out.
 - The helper listens on this computer only (`127.0.0.1:47615`), and nobody gets in without the secret in its address.
+- Your password is typed on OpenAI's page only. If you sign in from the call bar, the tokens that OpenAI gives for it stay in one file that only you can read, and go to `auth.openai.com` and `chatgpt.com` only. They are never logged or shown.
 - A call is not written to a file. What was passed to an agent stays in that agent's own record.
 - The layout alone sends nothing to anyone but your agents.
 
@@ -205,14 +239,14 @@ Make `~/.config/herdr-callbar/config.json` if you want any of these, and run `in
 | `tell_agent` | Whether a call's first request carries a note that it was spoken | `true` |
 | `idle_minutes`, `max_minutes` | When a quiet call ends, and the longest call | `5`, `60` |
 | `allow_credits` | Whether to use credits you bought once the plan's limit is used up | `false` |
-| `codex`, `hc` | Where these programs are | found by itself |
+| `codex`, `hc` | Where these programs are | found by themselves |
 | `port` | The helper's port | `47615` |
 | `engine` | The voice | `chatgpt` |
 
 ## Good to know
 
-- Live voice in Codex is still **an experimental feature**. If calls stop working after a Codex update, look there first.
-- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations and with the real programs [named above](#agents-it-can-read); calls with a made-up ChatGPT and a made-up Herdr, and through a browser tab also on a Mac with a real ChatGPT plan. **Not tried yet:** the app without a window with a real ChatGPT plan, and a real remote machine.
+- Live voice is still **experimental** in Codex, and [unofficial](#unofficial-calls-without-codex) without it. If calls suddenly stop working, look there first.
+- **Tested:** the layout in the real herdr-app 0.1.21 on Linux, with made-up conversations and with the real programs [named above](#agents-it-can-read); calls with a made-up ChatGPT and a made-up Herdr, and through a browser tab also on a Mac with a real ChatGPT plan. **Not tried yet:** signing in from the call bar with a real ChatGPT account, the app without a window with a real ChatGPT plan, and a real remote machine.
 - If an agent changes how it writes its record, its conversation may not show. The terminal still does.
 - Of a long conversation only the end is read: the last 3 MB, or the last few hundred messages from a database. Code blocks can't be selected with the mouse; use `Copy`.
 - Questions with several answers, or with text to type, can't be answered by voice. Answer them on the screen.
@@ -227,20 +261,20 @@ If something does not work, look at `~/.config/herdr-callbar/helper.log`. If the
 ```
 microphone, speaker ── app without a window (Mac) or browser tab ═(WebRTC)═ ChatGPT live voice
                            │                                                    ║
-Herdr's call bar ───── helper (Python) ─────────────────────────────────── codex app-server
+Herdr's call bar ───── helper (Python) ──────── your own sign-in, or codex app-server
                            │
                           hc ───── t7 (this computer), vps/t7 (another machine)
 ```
 
-The live voice only hands requests to the helper, and Codex's own turn on such a request is stopped at once. So the work is always done by the agent you picked.
+The live voice only hands requests to the helper. With Codex, Codex's own turn on such a request is stopped at once. So the work is always done by the agent you picked. Without Codex, the page passes on what ChatGPT says on the call's data channel. All that is unofficial is in [`without_codex.py`](helper/callbar/engines/without_codex.py) and [`sign_in.py`](helper/callbar/sign_in.py).
 
-The voice can be swapped. [`helper/callbar/engines`](helper/callbar/engines/__init__.py) lists the seven things one has to be able to do. So far there is only `chatgpt`.
+The voice can be swapped. [`helper/callbar/engines`](helper/callbar/engines/__init__.py) says what one has to be able to do. So far there is only `chatgpt`.
 
-Tests that need neither Codex nor a browser, only Python 3.9 or newer and Node 24. They talk to made-up agents on this computer and open nothing:
+Tests that need neither Codex nor a browser, only Python 3.9 or newer and Node 24. They talk to made-up agents and a made-up ChatGPT on this computer and open nothing:
 
 ```sh
 cd tests
-python3 -m unittest test_call test_page test_bar test_themes
+python3 -m unittest test_call test_page test_bar test_themes test_without_codex
 node --test chat.mjs
 ```
 
@@ -265,6 +299,6 @@ How to find and read the agents' records comes from [herdr-chat](https://github.
 
 Each agent has a small file of its own in [`mods/quiet/agents`](mods/quiet/agents), and [`index.js`](mods/quiet/agents/index.js) there says what one has to hold. How Muse Code and the Cursor CLI write their records was learned from [shepherd](https://github.com/finik/shepherd), [doubleagent](https://github.com/seanthegeek/doubleagent), [txcript](https://crates.io/crates/txcript) and [agento11y](https://github.com/grafana/agento11y), without taking code from them.
 
-The code that talks to Codex comes from [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp). Ways to smooth a call, such as how long to wait before you are done talking, were learned from reading [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT), without taking code from it.
+The code that signs in and talks to Codex and ChatGPT comes from [is-chatgpt-mcp](https://github.com/human30/is-chatgpt-mcp). Ways to smooth a call, such as how long to wait before you are done talking, were learned from reading [Hermes Agent](https://github.com/NousResearch/hermes-agent) (MIT), without taking code from it.
 
 [MIT license](LICENSE).

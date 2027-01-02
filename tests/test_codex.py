@@ -26,11 +26,14 @@ os.environ["CALLBAR_NO_BROWSER"] = "1"
 opener = build_opener(ProxyHandler({}))
 
 
-@unittest.skipUnless(
-    find_codex() or os.environ.get("CI"), "needs the Codex CLI: npm install -g @openai/codex"
-)
-class Whole(unittest.TestCase):
+class Helper(unittest.TestCase):
+    """The helper on its own address, and what the bar and the page do with it."""
+
     launch = None  # What starts the Mac's app, in the tests that use it.
+    line = ""  # How the answers to the page name a call. Codex needs no name.
+
+    def codex(self):
+        return find_codex()
 
     def setUp(self):
         self.folder = os.path.realpath(tempfile.mkdtemp(prefix="callbar-"))
@@ -43,8 +46,8 @@ class Whole(unittest.TestCase):
             lambda: os.environ.__setitem__("CODEX_HOME", prior) if prior is not None else os.environ.pop("CODEX_HOME", None)
         )
         os.environ["CODEX_HOME"] = self.fake.codex_home(os.path.join(self.folder, "codex"))
-        config = {"codex": find_codex(), "language": "ko"}
-        self.engine = engines.build("chatgpt", config, os.path.join(self.folder, "empty"))
+        config = {"codex": self.codex(), "language": "ko"}
+        self.engine = engines.build("chatgpt", config, self.folder)
         self.addCleanup(self.engine.close)
         self.door = Door(0, "t" * 32)
         self.addCleanup(self.door.leave)
@@ -73,11 +76,15 @@ class Whole(unittest.TestCase):
                 if raw.startswith(b"data: "):
                     order = json.loads(raw[6:])
                     self.orders.append(order)
+                    self.ordered(order)
                     if order["do"] == "call" and offers:
                         threading.Thread(target=self.offer, daemon=True).start()
 
         threading.Thread(target=follow, daemon=True).start()
         return line
+
+    def ordered(self, order):
+        """For a page that has more to do than to make its offers."""
 
     def offer(self):
         try:
@@ -93,11 +100,13 @@ class Whole(unittest.TestCase):
         until(lambda: self.ask("state")["status"] == "talking", 30, "the call")
         until(lambda: self.fake.lines, what="Codex joining the call")
 
-    # -- tests --
+
+class Conversation:
+    """What a call does, whichever way it goes."""
 
     def test_a_whole_conversation(self):
         self.dial()
-        self.assertEqual(self.answers, [{"sdp": ANSWER_SDP}])
+        self.assertEqual(self.answers, [{"sdp": ANSWER_SDP, "line": self.line}])
         (call,) = self.fake.sent("/realtime/calls")
         self.assertIn("Speak Korean", call["session"]["instructions"])
         self.fake.user("테스트 돌려", False)
@@ -189,6 +198,13 @@ class Whole(unittest.TestCase):
         threading.Timer(0.5, self.ask, ("agents", {"agents": AGENTS, "target": "t1"})).start()
         self.assertEqual(self.ask(f"state?after={version}")["target"], "t1")
         self.assertLess(time.monotonic() - began, 5)
+
+
+@unittest.skipUnless(
+    find_codex() or os.environ.get("CI"), "needs the Codex CLI: npm install -g @openai/codex"
+)
+class WithCodex(Conversation, Helper):
+    pass
 
 
 if __name__ == "__main__":

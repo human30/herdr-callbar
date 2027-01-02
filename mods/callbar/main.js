@@ -68,8 +68,9 @@ export default class Callbar extends View {
     if (placement() && over !== Boolean(shared("callbar.over"))) setShared("callbar.over", over);
   }
 
+  /** On a call, or on the way to one: the phone ends it, and the helper is asked how it goes. */
   live() {
-    return ["starting", "talking", "rejoining"].includes(this.state.status);
+    return ["signing_in", "starting", "talking", "rejoining"].includes(this.state.status);
   }
 
   target() {
@@ -137,7 +138,12 @@ export default class Callbar extends View {
   toggle(cx) {
     if (this.live()) { this.post(cx, "stop"); return; }
     if (!this.target()) { this.fail(cx, say("nobody")); return; }
-    this.state = { status: "starting", seconds: 0, lines: [] };
+    this.begin(cx, "start", "starting");
+  }
+
+  /** Start the helper if it isn't there, have it do `what`, and follow it until that is over. */
+  begin(cx, what, status) {
+    this.state = { status, seconds: 0, lines: [] };
     cx.notify();
     cx.spawn(async (cx) => {
       try {
@@ -150,7 +156,7 @@ export default class Callbar extends View {
         this.sent = "";
         const list = known().map(({ program: _p, focused: _f, ...rest }) => rest);
         await this.ask("agents", { agents: list, target: this.target()?.address ?? "" });
-        this.show(cx, { ...(await this.ask("start", {})), status: "starting", version: -1 });
+        this.show(cx, { ...(await this.ask(what, {})), status, version: -1 });
       } catch (error) {
         this.fail(cx, say("noHelper", error instanceof Error ? error.message : ""));
         return;
@@ -195,7 +201,7 @@ export default class Callbar extends View {
   }
 
   middle(t, name = "") {
-    const { status, message, question, job, lines = [], muted } = this.state;
+    const { status, message, good, question, job, lines = [], muted } = this.state;
     const box = v_flex().flex_1().min_w(0).gap(2).justify_center();
     if (question) {
       const asked = question.text.split("\n").filter(Boolean);
@@ -204,7 +210,7 @@ export default class Callbar extends View {
         .child(this.line(t, "", asked.slice(-4).join("  ·  "), t.foreground));
     }
     if (!this.live()) {
-      return message ? box.child(this.line(t, "", message, t.ansi1))
+      return message ? box.child(this.line(t, "", message, good ? t.done : t.ansi1))
         : box.child(this.line(t, "", say("call"), t.foreground)).child(this.line(t, "", say("hint"), t.muted, false));
     }
     if (status !== "talking") return box.child(this.line(t, "", message || say(status), t.muted));
@@ -217,6 +223,13 @@ export default class Callbar extends View {
     return box
       .child(mine ? this.line(t, say("me"), mine.text, t.foreground) : this.line(t, "", say(muted ? "muted" : "listening"), muted ? t.ansi1 : t.accent))
       .when(Boolean(below), (el) => el.child(this.line(t, "", below, job ? statusColor(t, job.state) : t.muted, false)));
+  }
+
+  /** Opens OpenAI's page, where a call needs the user to sign in. */
+  signIn(t) {
+    return div().id("sign-in").flex_none().px(11).py(5).rounded(8).text_size(12).cursor_pointer()
+      .bg(t.solid).text_color(t.solid_foreground).hover((s) => s.opacity(0.85))
+      .on_click((_e, cx) => this.begin(cx, "sign-in", "signing_in")).child(say("signIn"));
   }
 
   choices(t) {
@@ -245,6 +258,7 @@ export default class Callbar extends View {
         live ? { bg: t.ansi1, ink: t.chrome } : { bg: t.accent, ink: t.accent_foreground }, (cx) => this.toggle(cx)))
       .child(this.chip(t))
       .child(this.middle(t))
+      .when(!live && this.state.sign_in, (el) => el.child(this.signIn(t)))
       .children(this.choices(t))
       .when(talking, (el) => el
         .child(v_flex().flex_none().items_end()
@@ -266,6 +280,7 @@ export default class Callbar extends View {
       .when(status === "talking", (el) => el
         .child(div().flex_none().text_size(12).text_color(t.muted).child(clock(Math.max(0, Math.floor((Date.now() - this.at) / 1000)))))
         .child(this.button("mic", t, muted ? "mic-off" : "mic", { bg: t.raised, ink: muted ? t.ansi1 : t.foreground }, (cx) => this.post(cx, "mute"))))
+      .when(!this.live() && this.state.sign_in, (el) => el.child(this.signIn(t)))
       .when(!this.live(), (el) => el.child(div().id("dismiss").flex_none().px(8).py(4).rounded(7).text_size(12).text_color(t.muted).cursor_pointer()
         .hover((s) => s.bg(t.hover)).on_click((_e, cx) => { this.state = { status: "idle", seconds: 0, lines: [] }; cx.notify(); }).child(say("dismiss"))));
   }

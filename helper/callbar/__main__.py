@@ -1,4 +1,5 @@
-"""``callbar.py start`` prints where the helper listens and starts it when needed; ``stop`` ends it."""
+"""``callbar.py start`` prints where the helper listens and starts it when needed; ``stop`` ends it.
+``sign-in`` and ``sign-out`` are for calls without the Codex program."""
 
 from __future__ import annotations
 
@@ -7,6 +8,7 @@ import os
 import secrets
 import subprocess
 import sys
+import threading
 import time
 from typing import Any
 from urllib.request import ProxyHandler, build_opener
@@ -15,7 +17,7 @@ from . import Problem, __version__, engines, mac, strings
 from .call import Call
 from .codex import find_program
 from .herdr import Herdr
-from .server import Door, Page
+from .server import Door, Page, browse
 
 PORT = 47615  # Fixed, because the browser remembers the microphone's yes for this address.
 IDLE_S = 900.0
@@ -36,11 +38,6 @@ def settings() -> dict[str, Any]:
     except (OSError, ValueError) as exc:
         raise SystemExit(f"config.json can't be read: {exc}") from None
     return found if isinstance(found, dict) else {}
-
-
-def empty() -> str:
-    """Codex works in here, away from the user's files."""
-    return os.path.join(folder(), "empty")
 
 
 def token() -> str:
@@ -110,10 +107,49 @@ def start() -> int:
     return 1
 
 
+def spoken() -> dict[str, str]:
+    return strings.words_for(strings.pick_language(str(settings().get("language") or "")))
+
+
+def sign_in() -> int:
+    """The same as the button on the bar, for a terminal."""
+    config, words = settings(), spoken()
+    over, ended = threading.Event(), []
+    try:
+        engine = engines.build(str(config.get("engine") or "chatgpt"), config, folder())
+        page = engine.sign_in(words, lambda problem: (ended.append(problem), over.set()))
+    except Problem as problem:
+        print(strings.explain(words, problem.code, problem.detail))
+        return 1
+    print(words["sign_in_here"].format(page), flush=True)
+    browse(page)
+    try:
+        over.wait()
+        time.sleep(0.5)  # The browser gets its last page in this time.
+    except KeyboardInterrupt:
+        return 1
+    finally:
+        engine.close()
+    problem = ended[0]
+    print(strings.explain(words, problem.code, problem.detail) if problem else words["signed_in"])
+    return 1 if problem else 0
+
+
+def sign_out() -> int:
+    config, words = settings(), spoken()
+    try:
+        ended = engines.build(str(config.get("engine") or "chatgpt"), config, folder()).sign_out()
+    except Problem as problem:
+        print(strings.explain(words, problem.code, problem.detail))
+        return 1
+    if ended is not None:
+        print(words["signed_out_now" if ended else "signed_out_here"])
+    return 0
+
+
 def check() -> int:
     """Say what is still missing for a call, and make the Mac's app. Nothing is spent."""
-    config = settings()
-    words = strings.words_for(strings.pick_language(str(config.get("language") or "")))
+    config, words = settings(), spoken()
     missing = []
     try:
         find_program("hc", str(config.get("hc") or ""))
@@ -121,13 +157,15 @@ def check() -> int:
         missing.append(problem)
     left = None
     try:
-        engine = engines.build(str(config.get("engine") or "chatgpt"), config, empty())
+        engine = engines.build(str(config.get("engine") or "chatgpt"), config, folder())
         left = engine.check().get("left")
         engine.close()
     except Problem as problem:
         missing.append(problem)
     for problem in missing:
         print(strings.explain(words, problem.code, problem.detail))
+        if problem.code in strings.SIGN_IN:
+            print(words["how_to_sign_in"])
     if not missing:
         print(words["all_there"].format(left))
     if sys.platform == "darwin" and not config.get("browser"):
@@ -147,7 +185,7 @@ def serve() -> int:
         launch, why = (mac.launch, "") if mac.is_current() else (None, "no_app")
     page = Page(door.url, folder(), browser, launch, why)
     try:
-        engine = engines.build(str(config.get("engine") or "chatgpt"), config, empty())
+        engine = engines.build(str(config.get("engine") or "chatgpt"), config, folder())
     except Problem as problem:
         print(problem, file=sys.stderr)
         return 1
@@ -177,8 +215,12 @@ def main() -> int:
         return stop()
     if what == "check":
         return check()
+    if what == "sign-in":
+        return sign_in()
+    if what == "sign-out":
+        return sign_out()
     if what == "language":  # The installer asks, so that the bar and the voice agree.
         print(strings.pick_language(str(settings().get("language") or "")))
         return 0
-    print("usage: callbar.py start|stop|check|serve|language", file=sys.stderr)
+    print("usage: callbar.py start|stop|check|sign-in|sign-out|serve|language", file=sys.stderr)
     return 2

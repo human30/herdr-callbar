@@ -4,6 +4,11 @@ Taken from human30/is-chatgpt-mcp; here the live voice also listens and can be s
 
 It answers with what a test put into ``answers`` and records every request in ``seen``. The
 sign-in it hands to Codex is made up here and is worth nothing anywhere else.
+
+It also plays OpenAI's sign-in page and the same servers for a helper that does without Codex. No
+documentation says what the real ones take, so it takes what the public source of Codex sends and
+turns away the rest. A test that passes shows that the requests are as meant, and not that the
+real ChatGPT takes them.
 """
 
 from __future__ import annotations
@@ -12,11 +17,14 @@ import base64
 import hashlib
 import json
 import os
+import re
+import secrets
 import shutil
 import struct
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlencode, urlparse
 
 VERSION = "0.180.0"  # The Codex version these tests were written against.
 ANSWER_SDP = "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\n"
@@ -41,6 +49,10 @@ class FakeChatGPT:
         self.hold.set()
         self.lines, self.heard, self.left, self.count = [], [], 0, 0  # Of the live voice.
         self.pick_up = lambda offer: ANSWER_SDP
+        self.person = "a"  # Who is in front of the sign-in page. Nobody means that they say no.
+        self.closed = 0  # A status with which the way without Codex answers everything.
+        self.refreshed, self.revoked = 0, []
+        self._codes, self._access, self._refresh = {}, {}, {}
         fake = self
 
         class Handler(BaseHTTPRequestHandler):
@@ -65,8 +77,23 @@ class FakeChatGPT:
             def who(self):
                 return self.headers.get("chatgpt-account-id") or "a"
 
+            def welcome(self):
+                """Whether this asker may ask: Codex always, the helper with a sign-in of its own."""
+                if self.headers.get("originator") != "herdr-callbar":
+                    return True
+                who = fake._access.get((self.headers.get("Authorization") or "").replace("Bearer ", ""))
+                assert self.headers["User-Agent"].startswith("herdr-callbar/")
+                if fake.closed or not who or self.who() != who:
+                    self.reply(fake.closed or 401, {"detail": "Not for you."})
+                    return False
+                return True
+
             def do_GET(self):
-                if "/live/" in self.path and self.headers.get("Upgrade"):
+                if self.path.startswith("/oauth/authorize?"):
+                    fake.sign_in_page(self)
+                elif not self.welcome():
+                    pass
+                elif "/live/" in self.path and self.headers.get("Upgrade"):
                     fake.talk(self)
                 elif "accounts/check" in self.path:
                     account = {"id": self.who(), "workspace_backend_origin": "https://chatgpt.com",
@@ -79,6 +106,11 @@ class FakeChatGPT:
 
             def do_POST(self):
                 raw = self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path.startswith("/oauth/"):
+                    fake.tokens(self, raw)
+                    return
+                if not self.welcome():
+                    return
                 body = json.loads(raw)
                 fake.seen.append((self.path, body, self.who()))
                 if self.path.endswith("/responses"):
@@ -187,6 +219,59 @@ class FakeChatGPT:
         """What the voice was given, with split messages put together again."""
         return "".join(x["content"][0]["text"] for x in self.heard if x["type"].endswith("append"))
 
+    # -- signing in without Codex --
+
+    def sign_in_page(self, request):
+        """The page where the person decides at once."""
+        asked = {name: v[0] for name, v in parse_qs(urlparse(request.path).query).items()}
+        assert asked["client_id"] == "app_EMoamEEZ73f0CkXaXp7hrann" and asked["response_type"] == "code"
+        assert asked["originator"] == "herdr-callbar"  # Never Codex's own name.
+        assert asked["scope"] == "openid profile email offline_access"
+        assert (asked["prompt"], asked["code_challenge_method"]) == ("select_account", "S256")
+        assert re.fullmatch(r"http://127\.0\.0\.1:\d+/auth/callback", asked["redirect_uri"])
+        back = {"state": asked["state"]}
+        if self.person:
+            back["code"] = code = secrets.token_hex(8)
+            self._codes[code] = {**asked, "who": self.person}
+        else:
+            back.update(error="access_denied", error_description="The user said no.")
+        request.reply(302, {}, Location=f"{asked['redirect_uri']}?{urlencode(back)}")
+
+    def tokens(self, request, raw):
+        kind = request.headers["Content-Type"]
+        if request.path == "/oauth/revoke":
+            assert kind == "application/json"
+            self.revoked.append(json.loads(raw)["token"])
+            self._refresh.pop(self.revoked[-1], None)
+            request.reply(200, {})
+            return
+        if kind == "application/json":  # Codex renews with JSON and trades a code with a form.
+            form = json.loads(raw)
+            who = self._refresh.pop(form["refresh_token"], None)
+            if not who or form["grant_type"] != "refresh_token":
+                request.reply(401, {"error": {"code": "refresh_token_reused", "message": "Used before."}})
+                return
+            self.refreshed += 1
+        else:
+            form = {name: values[0] for name, values in parse_qs(raw.decode()).items()}
+            known = self._codes.pop(form["code"], None)
+            proof = hashlib.sha256(form["code_verifier"].encode()).digest()
+            proof = base64.urlsafe_b64encode(proof).rstrip(b"=").decode()
+            if not known or proof != known["code_challenge"] or form["redirect_uri"] != known["redirect_uri"]:
+                request.reply(400, {"error": "invalid_grant", "error_description": "No such code."})
+                return
+            who = known["who"]
+        access, refresh = _token(who), f"rt.{secrets.token_hex(16)}"
+        self._access[access] = self._refresh[refresh] = who
+        request.reply(200, {"id_token": _token(who), "access_token": access, "refresh_token": refresh})
+
+    def turn_down_tokens(self):
+        self._access.clear()
+
+    def sign_out_everywhere(self):
+        self._access.clear()
+        self._refresh.clear()
+
     # -- what Codex sent --
 
     def asked(self):
@@ -249,7 +334,7 @@ def _token(who):
     """An unsigned token, shaped like the ones Codex reads its plan from."""
     about = {"chatgpt_plan_type": "pro", "chatgpt_user_id": who, "chatgpt_account_id": who}
     claims = {"email": f"{who}-person@example.com", "https://api.openai.com/auth": about,
-              "exp": int(time.time()) + 86400}  # fmt: skip
+              "exp": int(time.time()) + 86400, "jti": secrets.token_hex(8)}  # fmt: skip
     parts = ({"alg": "none", "typ": "JWT"}, claims, {"unsigned": True})
     raw = [base64.urlsafe_b64encode(json.dumps(p).encode()).rstrip(b"=").decode() for p in parts]
     return ".".join(raw)

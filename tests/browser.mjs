@@ -29,7 +29,7 @@ async function pickUp(offer) {
     // Chrome measures sound that comes in only while something plays it.
     peer.ontrack = event => { window.ear = new Audio(); ear.srcObject = event.streams[0]; ear.play(); };
     out.stream.getTracks().forEach(track => peer.addTrack(track, out.stream));
-    peer.ondatachannel = event => { event.channel.onmessage = message => notes.push(message.data); };
+    peer.ondatachannel = event => { window.line = event.channel; line.onmessage = message => notes.push(message.data); };
     await peer.setRemoteDescription({ type: "offer", sdp: offer });
     await peer.setLocalDescription(await peer.createAnswer());
     await new Promise(done => {
@@ -62,6 +62,8 @@ const server = createServer(async (request, response) => {
       });
       await tab.goto(body);
     } else if (request.url === "/pick-up") answer = { sdp: await pickUp(body) };
+    else if (request.url === "/say") await far.evaluate(said => line.send(said), body);
+    else if (request.url === "/drop") await far.evaluate(() => peer.close());
     else if (request.url === "/look") {
       answer = { far: await heardIn(far), notes: await far.evaluate(() => notes) };
       if (tab) answer = {

@@ -8,6 +8,7 @@ import unittest
 
 from world import HERE, PERMISSION, CallCase, until
 
+from callbar import Problem
 from callbar.server import Door
 
 
@@ -93,17 +94,39 @@ class Bar(CallCase):
         self.do("click", "call")
         until(lambda: self.do("look")["status"] == "ended")
         self.assertFalse(self.do("look")["shared"]["callbar.over"])
-        self.voice.problem = __import__("callbar").Problem("signed_out")
+        self.voice.problem = Problem("sign_in")
         self.do("command", "toggle")
-        self.shows("codex login")
+        self.shows("ChatGPT에 로그인해 주세요", "로그인", "닫기")
         self.assertTrue(self.do("look")["shared"]["callbar.over"])
         gone = self.do("click", "dismiss")
         self.assertEqual((gone["text"], gone["shared"]["callbar.over"]), ([], False))
 
+    def test_signing_in_from_the_bar(self):
+        for placement in (None, {"edge": "top"}):
+            self.do("look", set={"placement": placement})
+            self.voice.problem = Problem("sign_in")
+            self.do("command", "toggle")
+            self.shows("ChatGPT에 로그인해 주세요", "로그인")
+            self.do("click", "sign-in")
+            self.shows("열린 브라우저에서")
+            self.assertEqual(self.tab.shown, "https://sign-in.example/")
+            self.do("command", "toggle")  # The phone calls it off.
+            until(lambda: self.do("look")["status"] == "ended" and self.voice.signed is None)
+
+            self.do("command", "toggle")
+            self.shows("로그인")
+            self.do("click", "sign-in")
+            until(lambda: self.voice.signed)(None)
+            self.voice.problem = None
+            self.assertNotIn("로그인", self.shows("로그인됐어요")["text"])
+            self.assertEqual(self.tab.calls, 0)  # No call starts by itself.
+        self.do("command", "toggle")
+        self.shows("듣고 있어요")
+
     def test_what_went_wrong_is_said(self):
-        self.voice.problem = __import__("callbar").Problem("signed_out")
+        self.voice.problem = Problem("refused", "No voice on this plan.")
         self.do("click", "call")
-        self.shows("codex login")
+        self.assertNotIn("로그인", self.shows("No voice on this plan.")["text"])
         self.do("look", set={"exec": {"code": 1, "stdout": "", "stderr": "python3: not found"}})
         self.do("click", "call")
         self.shows("도우미를 켜지 못했어요")

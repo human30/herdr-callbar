@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "helper"))
 
 from callbar import Problem, call as call_module
+from callbar.engines import Answer
 from callbar.herdr import Herdr
 
 PERMISSION = """\
@@ -91,6 +92,7 @@ class Voice:
 
     def __init__(self):
         self.told, self.said, self.notes, self.briefs = [], [], [], []
+        self.signed = None  # What to call when the user is through with signing in.
         self.hung_up, self.problem, self.on_event = 0, None, None
 
     def check(self):
@@ -101,13 +103,15 @@ class Voice:
     def connect(self, offer, brief, on_event):
         self.briefs.append(brief)
         self.on_event = on_event
-        return "answer"
+        return Answer("answer")
 
     def tell(self, text):
         self.told.append(text)
+        return []
 
     def say(self, text):
         self.said.append(text)
+        return []
 
     def quiet(self, text):
         self.notes.append(text)
@@ -115,6 +119,13 @@ class Voice:
 
     def hang_up(self):
         self.hung_up += 1
+
+    def sign_in(self, words, done):
+        self.signed = done
+        return "https://sign-in.example/"
+
+    def stop_sign_in(self):
+        self.signed = None
 
     def close(self):
         pass
@@ -149,6 +160,9 @@ class Tab:
 
     def frames(self, frames):
         pass
+
+    def show(self, address):
+        self.shown = address
 
 
 AGENTS = [

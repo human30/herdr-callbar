@@ -10,12 +10,20 @@ import sys
 
 KO = {
     # Shown on the bar.
-    "no_codex": "Codex가 안 보여요. 설치하고 ChatGPT로 로그인해 주세요.",
+    "sign_in": "통화하려면 ChatGPT에 로그인해 주세요.",
+    "signing_in": "열린 브라우저에서 ChatGPT에 로그인해 주세요.",
+    "signed_in": "로그인됐어요. 전화 버튼을 누르면 통화해요.",
+    "sign_in_failed": "로그인하지 못했어요. {0}",
+    "sign_in_late": "로그인 화면의 시간이 지났어요. 다시 로그인해 주세요.",
+    "sign_in_ports": "다른 로그인 창이 열려 있어서 로그인 화면을 못 띄웠어요. 그 로그인을 끝내고 다시 해 주세요.",
+    "unreachable": "OpenAI에 연결하지 못했어요. 인터넷을 확인해 주세요. {0}",
+    "no_codex": "설정에 적힌 Codex가 없어요: {0}",
     "no_hc": "hc를 찾지 못했어요. herdr-core가 설치돼 있는지 봐 주세요.",
     "no_engine": "설정에 적힌 음성 엔진을 몰라요: {0}",
-    "codex_broken": "Codex가 답하지 않아요. codex를 최신으로 올려 보세요. {0}",
-    "signed_out": "Codex에 로그인돼 있지 않아요. 터미널에서 codex login을 해 주세요.",
-    "paid_sign_in": "Codex가 API 키로 로그인돼 있어 쓴 만큼 돈이 나가요. ChatGPT로 다시 로그인해 주세요.",
+    "codex_broken": "Codex가 답하지 않아요. 로그인하면 Codex 없이 통화해요. {0}",
+    "codex_old": "이 Codex로는 통화가 안 돼요. 로그인하면 Codex 없이 통화해요.",
+    "signed_out": "ChatGPT 로그인이 풀렸어요. 다시 로그인해 주세요.",
+    "paid_sign_in": "Codex가 API 키로 로그인돼 있어 쓴 만큼 돈이 나가요. ChatGPT로 로그인해 주세요.",
     "spent": "ChatGPT 구독 한도를 다 썼어요. {0}",
     "spent_until": "{0}에 다시 채워져요.",
     "plan_unknown": "구독 한도를 확인하지 못해서 시작하지 않았어요.",
@@ -27,6 +35,12 @@ KO = {
     "page_gone": "소리를 맡던 브라우저 탭이 닫혔어요.",
     "click_page": "소리가 막혀 있어요. 브라우저의 Callbar 탭을 한 번 눌러 주세요.",
     "all_there": "필요한 게 다 있어요. ChatGPT 구독 한도는 {0}% 남았어요.",
+    # In a terminal, and on the page that OpenAI's sign-in ends on.
+    "how_to_sign_in": "Herdr에서 전화 버튼을 누르면 로그인 버튼이 나와요.",
+    "sign_in_here": "브라우저에서 로그인해 주세요. 안 열리면 이 주소를 여세요:\n{0}",
+    "signed_out_now": "로그아웃했어요.",
+    "signed_out_here": "이 컴퓨터에서는 로그아웃했는데, OpenAI에서 로그인이 끝났는지는 확인하지 못했어요.",
+    "signed_in_page": "로그인됐어요. Herdr로 돌아가서 전화 버튼을 누르면 통화해요. 이 창은 닫아도 돼요.",
     # On a Mac, where a small app without a window takes the browser's place.
     "no_apple_tools": "Apple 개발자 도구가 없어서 통화할 때 브라우저가 열려요. 터미널에서 xcode-select --install을 한 뒤 install을 다시 실행하면 안 열려요.",
     "app_not_built": "창 없는 통화 앱을 만들지 못해서 통화할 때 브라우저가 열려요. {0}",
@@ -60,11 +74,19 @@ KO = {
     "page_lost": "Callbar가 꺼져 있어요. herdr에서 통화를 시작하면 다시 연결돼요.",
 }
 EN = {
-    "no_codex": "Codex was not found. Install it and sign in with ChatGPT.",
+    "sign_in": "Sign in to ChatGPT to make a call.",
+    "signing_in": "Sign in to ChatGPT in the browser that opened.",
+    "signed_in": "You are signed in. Press the phone to call.",
+    "sign_in_failed": "The sign-in did not work. {0}",
+    "sign_in_late": "The sign-in page has timed out. Please sign in again.",
+    "sign_in_ports": "Another sign-in page is open, so this one could not start. Finish that one and try again.",
+    "unreachable": "OpenAI could not be reached. Check your connection. {0}",
+    "no_codex": "The Codex named in the settings is not there: {0}",
     "no_hc": "hc was not found. Check that herdr-core is installed.",
     "no_engine": "Unknown voice engine in the settings: {0}",
-    "codex_broken": "Codex does not answer. Try updating codex. {0}",
-    "signed_out": "Codex is not signed in. Run codex login in a terminal.",
+    "codex_broken": "Codex does not answer. Sign in to call without it. {0}",
+    "codex_old": "This Codex can't make calls. Sign in to call without it.",
+    "signed_out": "You are signed out of ChatGPT. Please sign in again.",
     "paid_sign_in": "Codex is signed in with an API key, which costs money per use. Sign in with ChatGPT.",
     "spent": "Your ChatGPT plan's limit is used up. {0}",
     "spent_until": "It resets at {0}.",
@@ -77,6 +99,11 @@ EN = {
     "page_gone": "The browser tab that carried the sound was closed.",
     "click_page": "The sound is blocked. Click once on the Callbar tab in your browser.",
     "all_there": "Everything is in place. {0}% of your ChatGPT plan's limit is left.",
+    "how_to_sign_in": "Press the phone in Herdr, and the button to sign in shows up.",
+    "sign_in_here": "Sign in in your browser. If it did not open, go to this address:\n{0}",
+    "signed_out_now": "Signed out.",
+    "signed_out_here": "Signed out on this computer, but OpenAI did not confirm that the sign-in has ended.",
+    "signed_in_page": "You are signed in. Go back to Herdr and press the phone to call. You can close this window.",
     "no_apple_tools": "Apple's developer tools are missing, so a browser opens for a call. Run xcode-select --install, then install again, and it won't.",
     "app_not_built": "The call app without a window could not be built, so a browser opens for a call. {0}",
     "no_app": "The call app without a window is missing, so this goes through the browser. Run install again.",
@@ -106,6 +133,12 @@ EN = {
     "page_retired": "Another tab carries the sound now. You can close this one.",
     "page_lost": "Callbar is not running. Start a call in Herdr to connect again.",
 }
+
+# The problems that a sign-in to ChatGPT here would solve.
+SIGN_IN = frozenset({
+    "sign_in", "signed_out", "paid_sign_in", "no_codex", "codex_broken", "codex_old",
+    "plan_unknown", "sign_in_failed", "sign_in_late", "sign_in_ports",
+})  # fmt: skip
 
 INSTRUCTIONS = """\
 You are the voice of the coding agents in the user's terminal app. You carry words between the \

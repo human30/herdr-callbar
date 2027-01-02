@@ -174,20 +174,27 @@ class Page:
             self._send({"do": "frames", "frames": frames})
 
     def _open(self, quiet: bool) -> None:
-        if os.environ.get("CALLBAR_NO_BROWSER"):
-            return
-        if sys.platform == "darwin":
-            command = ["open", *(["-g"] if quiet else []),
-                       *(["-a", self._browser] if self._browser else []), self.url]  # fmt: skip
-        else:
-            command = [self._browser or "xdg-open", self.url]
-        try:
-            subprocess.Popen(
-                command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                stderr=subprocess.DEVNULL, start_new_session=True,
-            )  # fmt: skip
-        except OSError:
-            pass  # The bar says that no tab opened.
+        browse(self.url, self._browser, quiet)
+
+    def show(self, address: str) -> None:
+        browse(address)
+
+
+def browse(address: str, browser: str = "", quiet: bool = False) -> None:
+    """Open a page in ``browser`` or the user's usual one, and behind the window when ``quiet``."""
+    if os.environ.get("CALLBAR_NO_BROWSER"):
+        return
+    if sys.platform == "darwin":
+        command = ["open", *(["-g"] if quiet else []), *(["-a", browser] if browser else []), address]
+    else:
+        command = [browser or "xdg-open", address]
+    try:
+        subprocess.Popen(
+            command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL, start_new_session=True,
+        )  # fmt: skip
+    except OSError:
+        pass  # Nothing opens, and the bar's message says what should have.
 
 
 class Door(ThreadingHTTPServer):
@@ -323,7 +330,8 @@ class Handler(BaseHTTPRequestHandler):
         if path == "offer":
             page.offered()
             try:
-                self._json({"sdp": call.offer(body.decode("utf-8", "replace"))})
+                answer = call.offer(body.decode("utf-8", "replace"))
+                self._json({"sdp": answer.sdp, "line": answer.line})
             except Problem as problem:
                 self._json({"error": problem.code}, 502)
             return
@@ -333,16 +341,23 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, AssertionError):
             self._reply(400, b"Not JSON", "text/plain")
             return
+        if path == "heard":
+            events = asked.get("events")
+            call.engine.heard(str(asked.get("line") or ""), events if isinstance(events, list) else [])
+            self._json({})
+            return
         if path == "mic":
             call.mic_refused()
         elif path == "silent":
             call.page_silent(bool(asked.get("on")))
         elif path == "broken":
-            call.post(call._event, "over", "dropped", "webrtc")
+            call.page_broken()
         elif path == "start":
             call.start()
         elif path == "stop":
             call.stop()
+        elif path == "sign-in":
+            call.sign_in()
         elif path == "mute":
             call.mute()
         elif path == "agents":

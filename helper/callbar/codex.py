@@ -7,6 +7,7 @@ Taken from human30/is-chatgpt-mcp and cut down to what one voice call needs.
 
 from __future__ import annotations
 
+import glob
 import itertools
 import json
 import os
@@ -14,10 +15,10 @@ import re
 import shutil
 import subprocess
 import threading
-import time
 from typing import Any, Callable, Optional
 
 from . import Problem, __version__
+from .engines.common import left_of
 
 # A gateway set as Codex's default provider would bill somebody else, so it is never used.
 PROVIDER = "openai"
@@ -47,6 +48,8 @@ _DECLINED: dict[str, Any] = {
     "item/tool/requestUserInput": {"answers": {}},
 }
 _EXTRA_PATH = [os.path.expanduser("~/.local/bin"), "/opt/homebrew/bin", "/usr/local/bin"]
+# Xcode keeps the agents that it installs to itself, each version in a folder of its own.
+_XCODE = "~/Library/Developer/Xcode/CodingAssistant/Agents/{0}/*/bin/{0}"
 
 Watcher = Callable[[str, dict[str, Any]], None]
 
@@ -61,9 +64,10 @@ def find_program(name: str, chosen: str = "") -> str:
     if found:
         return found
     if chosen:
-        raise Problem(f"no_{name}")
-    for folder in _EXTRA_PATH:
-        place = os.path.join(folder, name)
+        raise Problem(f"no_{name}", chosen)
+    by_xcode = glob.glob(os.path.expanduser(_XCODE.format(name)))
+    by_xcode.sort(key=lambda place: os.stat(os.path.dirname(os.path.dirname(place))).st_mtime, reverse=True)
+    for place in [*(os.path.join(folder, name) for folder in _EXTRA_PATH), *by_xcode]:
         if os.path.isfile(place) and os.access(place, os.X_OK):
             return place
     raise Problem(f"no_{name}")
@@ -233,8 +237,8 @@ class Codex:
         with self._lock:
             if self._connection and not self._connection.closed.is_set():
                 return self._connection
-            os.makedirs(self._folder, exist_ok=True)
             command = [find_program("codex", self._binary), "app-server"]
+            os.makedirs(self._folder, exist_ok=True)
             connection = Connection(command, self._folder)
             info = {"name": "herdr_callbar", "title": "Herdr Callbar", "version": __version__}
             wants = {"experimentalApi": True, "optOutNotificationMethods": _QUIET}
@@ -267,16 +271,12 @@ class Codex:
             raise Problem("codex_broken", str(exc)) from None
         bucket = limits.get("rateLimits")
         bucket = bucket if isinstance(bucket, dict) else {}
-        windows = [w for w in (bucket.get("primary"), bucket.get("secondary")) if _used(w) >= 0]
-        full = [w for w in windows if _used(w) >= 100]
-        reached = bucket.get("rateLimitReachedType") or limits.get("ordinaryUsageAllowed") is False
-        if (full or reached) and not self._allow_credits:
-            resets = [w["resetsAt"] for w in full if isinstance(w.get("resetsAt"), (int, float))]
-            raise Problem("spent", time.strftime("%m-%d %H:%M", time.localtime(max(resets)))
-                          if resets else "")  # fmt: skip
-        if not windows:
-            raise Problem("plan_unknown")
-        return {"left": max(0, round(100 - max(_used(w) for w in windows)))}
+        windows = [w for w in (bucket.get("primary"), bucket.get("secondary")) if isinstance(w, dict)]
+        return left_of(
+            [(window.get("usedPercent"), window.get("resetsAt")) for window in windows],
+            bool(bucket.get("rateLimitReachedType")) or limits.get("ordinaryUsageAllowed") is False,
+            self._allow_credits,
+        )
 
     def start_thread(self, model: str) -> str:
         """The locked conversation that Codex wants behind a voice. It has no tools."""
@@ -310,8 +310,3 @@ class Codex:
         except RpcFailed as exc:
             raise Problem("codex_broken", str(exc)) from None
         return str((started.get("thread") or {}).get("id") or "")
-
-
-def _used(window: Any) -> float:
-    used = window.get("usedPercent") if isinstance(window, dict) else None
-    return float(used) if isinstance(used, (int, float)) else -1.0

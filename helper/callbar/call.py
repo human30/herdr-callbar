@@ -14,7 +14,7 @@ from typing import Any, Callable, Optional
 
 from . import Problem, intent, strings
 from .ears import Ears, bare
-from .engines import Brief
+from .engines import Answer, Brief
 from .herdr import Herdr, Refused
 from .screen import Question, answer_to, question_on
 
@@ -64,14 +64,15 @@ class Lane(threading.Thread):
 
 class Call:
     def __init__(self, engine: Any, herdr: Herdr, config: dict[str, Any], page: Any):
-        """``page`` is the browser side: ``call()``, ``hang_up()``, ``mute(on)``, ``frames(list)``."""
+        """``page`` is the browser side: ``call()``, ``hang_up()``, ``mute(on)``, ``frames(list)``
+        and ``show(address)`` for a page that isn't Callbar's own."""
         self.engine, self.herdr, self.config, self.page = engine, herdr, config, page
         page.on_why = self._touch
         self.language = strings.pick_language(str(config.get("language") or ""))
         self.words = strings.words_for(self.language)
         self.changed = threading.Condition()
         self.version = 0
-        self.status = "idle"  # idle, starting, talking, rejoining, ended
+        self.status = "idle"  # idle, signing_in, starting, talking, rejoining, ended
         self.code = self.detail = ""
         self.left: Optional[int] = None
         self.muted = False
@@ -173,7 +174,7 @@ class Call:
         if plan:
             self.left = plan.get("left")
             self._touch()
-        elif problem and problem.code in ("spent", "signed_out", "paid_sign_in") and self.live:
+        elif problem and problem.code in ("spent", "sign_in", "signed_out", "paid_sign_in") and self.live:
             self._end(problem.code, problem.detail)
 
     # -- starting and ending --
@@ -182,7 +183,7 @@ class Call:
         self.post(self._start)
 
     def _start(self) -> None:
-        if self.status in ("starting", "talking", "rejoining"):
+        if self.status in ("signing_in", "starting", "talking", "rejoining"):
             return
         self.code = self.detail = ""
         self.lines, self.jobs, self._news, self._wanted = [], {}, [], []
@@ -206,7 +207,7 @@ class Call:
         self._plan(number, plan, None)
         self.page.call()
 
-    def offer(self, sdp: str) -> str:
+    def offer(self, sdp: str) -> Answer:
         """The page is ready to talk. Runs on the page's own thread and waits for the engine."""
         if self.status not in ("starting", "rejoining"):
             raise Problem("page_gone")
@@ -217,14 +218,14 @@ class Call:
         history = self._history() if again else []
         brief = Brief(order + (strings.REJOINED if again else ""), history)
         try:
-            answer = self.engine.connect(
+            answer: Answer = self.engine.connect(
                 sdp, brief, lambda kind, *values: self.post(self._event_of, number, kind, *values)
             )
         except Problem as problem:
             self.post(self._not_connected, number, problem)
             raise
         self.post(self._connected, number, again)
-        return str(answer)
+        return answer
 
     def _history(self) -> list[tuple[str, str]]:
         found, room = [], 6000
@@ -260,8 +261,39 @@ class Call:
     def _quietly(action: Callable[[], None]) -> None:
         threading.Thread(target=action, daemon=True).start()
 
+    # -- signing in to the engine --
+
+    def sign_in(self) -> None:
+        self.post(self._sign_in)
+
+    def _sign_in(self) -> None:
+        if self.status not in ("idle", "ended"):
+            return
+        self._number += 1
+        number = self._number
+        self.status, self.code, self.detail = "signing_in", "", ""
+        self._touch()
+        try:
+            address = self.engine.sign_in(
+                self.words, lambda problem: self.post(self._signed_in, number, problem)
+            )
+        except Problem as problem:
+            self._end(problem.code, problem.detail)
+        else:
+            self.page.show(address)
+
+    def _signed_in(self, number: int, problem: Optional[Problem]) -> None:
+        if number == self._number and self.status == "signing_in":
+            # A call doesn't start by itself: the user is at the browser and not expecting to be heard.
+            self._end(*((problem.code, problem.detail) if problem else ("signed_in",)))
+
     def stop(self) -> None:
-        self.post(self._end, "")
+        self.post(self._stop)
+
+    def _stop(self) -> None:
+        if self.status == "signing_in":
+            self._quietly(self.engine.stop_sign_in)
+        self._end("")
 
     def _end(self, code: str, detail: str = "") -> None:
         if self.status in ("idle", "ended") and not code:
@@ -321,6 +353,10 @@ class Call:
             self._wanted.append(values[0])
         elif kind == "over":
             self._over(*values)
+
+    def page_broken(self) -> None:
+        """The page's line to the engine broke. While one is dialled anew that is known already."""
+        self.post(lambda: self._event("over", "dropped", "webrtc") if self.status == "talking" else None)
 
     def _heard(self, role: str, text: str, whole: bool) -> None:
         now = time.monotonic()
@@ -810,7 +846,7 @@ class Call:
             if self.jobs.get(job.address) is not job or not job.question:
                 return
             job.told = time.monotonic()
-        (self.engine.say if how == "say" else self.engine.tell)(text)
+        self.page.frames((self.engine.say if how == "say" else self.engine.tell)(text))
 
     def _quiet_note(self, text: str) -> None:
         if self.status == "talking":
@@ -849,6 +885,8 @@ class Call:
         message = self.words["click_page"] if self.need_click and self.live else ""
         if not message and self.page.why and self.status in ("starting", "talking") and not self.lines:
             message = self.words[self.page.why]  # Why a browser opens on a Mac.
+        if self.status == "signing_in":
+            message = self.words["signing_in"]
         if self.code:
             message = strings.explain(self.words, self.code, self.detail)
         question = asking.question if asking else None
@@ -856,6 +894,8 @@ class Call:
             "version": self.version,
             "status": self.status,
             "message": message,
+            "good": self.code == "signed_in",  # Or the message is about something that went wrong.
+            "sign_in": self.code in strings.SIGN_IN,
             "engine": self.engine.name,
             "language": self.language,
             "seconds": int(time.monotonic() - self._started) if self.live else 0,

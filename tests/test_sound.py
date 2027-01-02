@@ -1,6 +1,6 @@
 """The sound itself: the real page, with a made-up microphone and a far end in Chrome.
 
-Once in a browser tab and, on a Mac, once in the app without a window.
+With Codex and without it, in a browser tab and, on a Mac, in the app without a window.
 """
 
 import json
@@ -14,6 +14,7 @@ import unittest
 from urllib.request import Request
 
 import test_codex
+import test_without_codex
 from test_codex import AGENTS, opener, until
 from world import HERE
 
@@ -27,11 +28,7 @@ ON_A_MAC = unittest.skipUnless(sys.platform == "darwin", "needs a Mac")
 
 
 @WANTED
-class Sound(test_codex.Whole):
-    # Only this file's own tests run here.
-    for _name in [n for n in dir(test_codex.Whole) if n.startswith("test_")]:
-        locals()[_name] = None
-
+class Sound(test_codex.Helper):
     def setUp(self):
         super().setUp()
         self.chrome = subprocess.Popen(["node", os.path.join(HERE, "browser.mjs")],
@@ -67,17 +64,16 @@ class Sound(test_codex.Whole):
         self.dial()
         looks = []
 
-        def heard():
+        def heard():  # The sound can be there a moment before the page calls itself connected.
             looks.append(self.look())
-            return all(looks[-1][end]["energy"] > 0.0001 for end in ("far", "near"))
+            flows = all(looks[-1][end]["energy"] > 0.0001 for end in ("far", "near"))
+            return flows and looks[-1]["near"]["state"] == "connected" and "통화 중" in looks[-1]["text"]
 
         try:
             until(heard, 20)
         except AssertionError:
             self.fail(f"no sound in one direction: {looks[-1]}")
-        seen = looks[-1]
-        self.assertEqual((seen["near"]["state"], seen["playing"]), ("connected", True))
-        self.assertIn("통화 중", seen["text"])
+        self.assertTrue(looks[-1]["playing"])
 
         self.ask("mute", {})
         until(lambda: self.look()["muted"], what="muting")
@@ -87,6 +83,9 @@ class Sound(test_codex.Whole):
         self.fake.user("테스트 돌려 줘")
         self.fake.wants("Run the tests")
         until(lambda: any("Nothing is finished yet" in n for n in self.look()["notes"]))
+        self.assertEqual(self.agents.got(), ["테스트 돌려 줘"])
+        self.agents.becomes("done", says="\n● 통과했어요.")
+        until(lambda: "통과했어요" in self.fake.told(), what="the result")
 
         self.fake.drop()  # The page dials again by itself, with no click.
         until(lambda: len(self.fake.lines) == 2, 30, "the second call")
@@ -94,6 +93,23 @@ class Sound(test_codex.Whole):
 
         self.ask("stop", {})
         until(lambda: "시작하세요" in self.look()["text"], what="hanging up")
+
+
+@WANTED
+class SoundWithoutCodex(Sound, test_without_codex.Case):
+    """The same call, and the page tells the helper what ChatGPT says on the call's own channel."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake.say = lambda event: self.tell("say", json.dumps(event))
+        self.fake.drop = lambda: self.tell("drop")
+        self.fake.told = lambda: "".join(self.tell("look")["notes"])
+        answer = self.fake.pick_up
+        self.fake.pick_up = lambda offer: (self.fake.lines.append(offer), answer(offer))[1]
+
+    def test_sound_goes_both_ways(self):
+        super().test_sound_goes_both_ways()
+        until(lambda: "session.close" in self.fake.told(), what="telling ChatGPT that it is over")
 
 
 @ON_A_MAC
@@ -140,6 +156,11 @@ class SoundInTheApp(Sound):
         self.ask("stop", {})
         self.door.page.end()  # The helper ends, and the app with it.
         until(lambda: self.running.poll() is not None, 15, "the app's end")
+
+
+@ON_A_MAC
+class SoundInTheAppWithoutCodex(SoundInTheApp, SoundWithoutCodex):
+    """As most people on a Mac have it: no Codex and no browser window."""
 
 
 @ON_A_MAC

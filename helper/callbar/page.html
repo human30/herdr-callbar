@@ -23,15 +23,36 @@ const post = (path, value = {}) => fetch(path, { method: "POST", body: JSON.stri
 // Only the app on a Mac has this. It has no window, so it has to be told when it isn't needed.
 const app = window.webkit?.messageHandlers?.callbar;
 let peer, mic, channel, muted = false, turn = 0;
+// A call without Codex has a name here. Nobody else listens to its data channel then, so this page tells
+// the helper what comes in there.
+let name = "", heard = [], telling = false;
+let frames = []; // What the voice is to be told, for as long as the channel isn't open yet.
 note(say.ready);
 
 function hangUp(text) {
   turn++;
-  if (peer) peer.close();
+  if (peer) {
+    const line = peer;
+    if (name && channel.readyState === "open") channel.send('{"type":"session.close"}');
+    if (name) setTimeout(() => line.close(), 300); else line.close(); // Time for that to get through.
+  }
   if (mic) mic.getTracks().forEach(track => track.stop());
   $("voice").srcObject = null;
   peer = mic = channel = undefined;
+  name = ""; heard = []; frames = [];
   note(text);
+}
+
+/** Pass on what was heard, in order: the next piece goes out when the one before has arrived. */
+async function tell() {
+  if (telling) return;
+  telling = true;
+  while (name && heard.length) await post("heard", { line: name, events: heard.splice(0) });
+  telling = false;
+}
+
+function send() {
+  while (channel?.readyState === "open" && frames.length) channel.send(frames.shift());
 }
 
 let silent = false;
@@ -61,13 +82,21 @@ async function call() {
       $("voice").srcObject = event.streams[0] || new MediaStream([event.track]);
       play();
     };
+    const broken = () => { if (line === peer) { post("broken"); hangUp(say.calling); } };
     line.onconnectionstatechange = () => {
       if (line !== peer) return;
       if (line.connectionState === "connected" && !silent) note(say.talking, true);
-      if (line.connectionState === "failed") post("broken");
+      if (line.connectionState === "failed") broken();
     };
     mic.getTracks().forEach(track => line.addTrack(track, mic));
     channel = line.createDataChannel("oai-events");
+    channel.onopen = send;
+    channel.onclose = () => { if (name) broken(); };
+    channel.onmessage = event => {
+      if (line !== peer || !name || typeof event.data !== "string") return;
+      const told = JSON.parse(event.data);
+      if (!String(told.type).includes("audio")) { heard.push(told); tell(); }
+    };
     await line.setLocalDescription(await line.createOffer());
     await new Promise(done => {
       if (line.iceGatheringState === "complete") return done();
@@ -79,6 +108,7 @@ async function call() {
     const answer = await reply.json();
     if (mine !== turn) return;
     if (!answer.sdp) throw new Error(answer.error || "");
+    name = answer.line;
     await line.setRemoteDescription({ type: "answer", sdp: answer.sdp });
   } catch (error) { if (mine === turn) hangUp(say.ready); }
 }
@@ -87,7 +117,7 @@ const orders = {
   call,
   hang_up() { muted = false; hangUp(say.ready); },
   mute({ on }) { muted = on; if (mic) mic.getAudioTracks().forEach(track => { track.enabled = !on; }); },
-  frames({ frames }) { if (channel && channel.readyState === "open") frames.forEach(frame => channel.send(frame)); },
+  frames({ frames: more }) { if (peer) { frames.push(...more); send(); } },
   retire() { wire.close(); hangUp(say.retired); app?.postMessage("over"); },
 };
 const wire = new EventSource(app ? "events?app=1" : "events");

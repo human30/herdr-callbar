@@ -29,6 +29,12 @@ export class Gauge {
     this.going = false;
   }
 
+  /** Another conversation begins. The plan is still the same. */
+  forget() {
+    this.shown = null;
+    this.shownAt = 0;
+  }
+
   get model() { return this.chat.log?.model ?? null; }
   get key() { return [this.chat.on ?? "", this.chat.kind?.key, this.model].join("|"); }
 
@@ -153,7 +159,7 @@ export function rings(t, gauge, withPlan) {
   if (told?.plan.limits.length) {
     // One that has run out since then begins anew.
     const limits = told.plan.limits.map((one) => (one.resets && one.resets < now ? { ...one, share: 0, resets: null } : one));
-    const model = gauge.model ?? gauge.chat.kind.usual ?? "", ours = limits.filter((one) => !one.only || one.only.test(model));
+    const model = gauge.model ?? gauge.chat.kind?.usual ?? "", ours = limits.filter((one) => !one.only || one.only.test(model));
     const most = (some) => (some.length ? [Math.max(...some.map((one) => one.share))] : []);
     const shares = [...most(ours.filter((one) => one.minutes > DAY)), ...most(ours.filter((one) => one.minutes <= DAY))];
     if (shares.length) {

@@ -236,11 +236,28 @@ The live voice only hands requests to the helper, and Codex's own turn on such a
 
 The voice can be swapped. [`helper/callbar/engines`](helper/callbar/engines/__init__.py) lists the seven things one has to be able to do. So far there is only `chatgpt`.
 
-Tests:
+Tests that need neither Codex nor a browser, only Python 3.9 or newer and Node 24. They talk to made-up agents on this computer and open nothing:
 
 ```sh
-npm install -g @openai/codex@0.180.0
+cd tests
+python3 -m unittest test_call test_page test_bar test_themes
+node --test chat.mjs
+```
+
+All of them, as [CI](.github/workflows/ci.yml) runs them on Linux and on a Mac:
+
+```sh
+npm install -g @openai/codex@0.180.0    # Needed. It talks to a made-up ChatGPT, so no sign-in is used
 python3 -m unittest discover -s tests
+npm install -g playwright-core@1.63.0   # Only for the sound, which opens the Chrome that is installed
+cd tests && CALLBAR_SOUND=1 python3 -m unittest test_sound
+```
+
+The sound is only tested with `CALLBAR_SOUND` set. On a Mac, `test_install` and `test_sound` also build the app without a window, which takes the Xcode command line tools. `test_windows` is skipped without PowerShell.
+
+To look at the layout:
+
+```sh
 tests/stage/open "$(command -v herdr-app)" /tmp/stage dark ask en  # Opens the layout on made-up conversations and leaves your settings alone
 ```
 

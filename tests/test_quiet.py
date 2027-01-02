@@ -54,6 +54,14 @@ class Page(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stdout.decode()[-6000:] + done.stderr.decode()[-2000:])
 
 
+class Chat(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "needs node")
+    def test_a_replaced_agent_and_a_refused_message(self):
+        done = subprocess.run(["node", "--test", "--test-reporter=spec", os.path.join(HERE, "chat.mjs")],
+                              capture_output=True, timeout=60)  # fmt: skip
+        self.assertEqual(done.returncode, 0, done.stdout.decode()[-6000:] + done.stderr.decode()[-2000:])
+
+
 class Stage(unittest.TestCase):
     def test_it_speaks_english_too(self):
         stage = tempfile.mkdtemp(prefix="quiet-stage-")

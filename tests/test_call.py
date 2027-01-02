@@ -1,5 +1,6 @@
 """The hard parts of talking to an agent: late words, changes of mind, honest news, approvals."""
 
+import threading
 import time
 import unittest
 
@@ -307,6 +308,179 @@ class Approvals(CallCase):
         self.voice.wants("Run the tests")
         told = self.told("[QUESTION]")
         self.assertIn("last request waits", told)
+
+
+    def test_what_the_agent_says_of_its_question_does_not_stand_on_the_screen(self):
+        self.agents.change(lambda world: world["terminals"]["t1"].update(
+            title="Claude needs your permission", msg="Waited for 12s"))  # fmt: skip
+        self.ask()
+        self.assertIn("Claude needs your permission", self.told("[QUESTION]"))
+        self.read_out()
+        self.voice.user("네")
+        self.said("answered")
+        self.assertEqual(self.agents.see()["keys"], ["1"])
+        self.assertNotIn(self.call.words["changed"], self.voice.said)
+
+    def test_a_question_that_only_its_status_tells_apart(self):
+        self.agents.change(lambda world: world["terminals"]["t1"].update(title="Delete build?"))
+        self.ask()
+        self.read_out()
+        self.agents.change(lambda world: world["terminals"]["t1"].update(title="Delete everything?"))
+        self.voice.user("네")
+        self.told("Delete everything?")
+        self.assertEqual(self.agents.see()["keys"], [])
+
+
+class TwoQuestions(CallCase):
+    """Two agents wait at once. The second question is read when the first one is out of the way."""
+
+    SECOND = PERMISSION.replace("rm -rf build", "rm -rf dist")
+
+    def setUp(self):
+        super().setUp()
+        self.dial()
+        self.voice.user("빌드 폴더 지워 줘")
+        self.voice.wants("Delete the build folder")
+        until(lambda: self.agents.got("t1"))
+        self.call.set_agents(AGENTS, "vps/t2")
+        self.voice.user("배포 폴더 지워 줘")
+        self.voice.wants("Delete the dist folder")
+        until(lambda: self.agents.got("vps/t2"))
+        self.agents.becomes("blocked", "t1", "permission", screen=PERMISSION,
+                            on_key={"1": {"state": "working", "screen": "● Removed"}})  # fmt: skip
+        self.told("[QUESTION] Claude Code")
+        self.agents.becomes("blocked", "vps/t2", "permission", screen=self.SECOND,
+                            on_key={"1": {"state": "working", "screen": "● Removed"}})  # fmt: skip
+        until(lambda: self.call.jobs["vps/t2"].question, what="the second question")
+        time.sleep(1)
+        self.assertEqual(self.questions("Codex"), 0)  # One at a time.
+
+    def questions(self, name):
+        return sum(t.startswith(f"[QUESTION] {name}") for t in self.voice.told)
+
+    def second(self):
+        self.told("[QUESTION] Codex")
+        time.sleep(1.5)
+        self.assertEqual((self.questions("Claude Code"), self.questions("Codex")), (1, 1))
+        self.voice.voice("배포 폴더를 지우려고 해요. 허락할까요?")
+        self.voice.user("네")
+        until(lambda: self.agents.see("vps/t2")["keys"] == ["1"], what="the second answer")
+        until(lambda: not self.call._settling)
+        time.sleep(0.5)
+        self.assertEqual((self.questions("Claude Code"), self.questions("Codex")), (1, 1))
+
+    def test_after_an_answer(self):
+        self.voice.voice("빌드 폴더를 지우려고 해요. 허락할까요?")
+        self.voice.user("네")
+        self.said("answered")
+        self.assertEqual(self.questions("Codex"), 0)  # First how the one before it went.
+        self.second()
+        self.assertEqual(self.agents.see("t1")["keys"], ["1"])
+
+    def test_after_an_answer_at_the_keyboard(self):
+        self.agents.becomes("done", "t1", says="\n● 지웠어요.\n")
+        self.told("[RESULT] Claude Code")
+        self.second()
+
+    def test_after_a_stop(self):
+        self.call.set_agents(AGENTS, "t1")
+        self.voice.voice("빌드 폴더를 지우려고 해요. 허락할까요?")
+        self.call.post(self.call._halt, "t1", "")
+        self.said("stopped")
+        self.second()
+
+    def test_after_it_was_closed(self):
+        self.agents.change(lambda world: world["terminals"].pop("t1"))
+        self.told("Claude Code (api) was closed")
+        self.second()
+
+    def test_after_an_answer_that_did_not_get_through(self):
+        self.agents.change(lambda world: world["terminals"]["t1"].update(on_key={}))
+        self.call.answer("t1", "1")
+        self.said("on_screen")
+        self.second()
+
+
+class LateChecks(CallCase):
+    """The engine can take its time to say whether a call may begin, and the user can change their mind."""
+
+    def setUp(self):
+        super().setUp()
+        self.checks = []  # Each check waits here until the test lets it go.
+        self.voice.check = self.check
+
+    def check(self):
+        mine = {"go": threading.Event(), "thread": threading.current_thread(), "problem": None}
+        self.checks.append(mine)
+        mine["go"].wait(10)
+        if mine["problem"]:
+            raise mine["problem"]
+        return {"left": 80}
+
+    def start(self):
+        before = len(self.checks)
+        self.call.start()
+        return until(lambda: self.checks[before:], what="the check")[0]
+
+    def handled(self):
+        """Everything that was posted until now has been acted on."""
+        done = threading.Event()
+        self.call.post(done.set)
+        self.assertTrue(done.wait(5))
+
+    def release(self, check, problem=None):
+        check["problem"] = problem
+        check["go"].set()
+        check["thread"].join(5)
+        self.handled()
+
+    def test_no_page_is_called_after_hanging_up(self):
+        check = self.start()
+        self.call.stop()
+        self.handled()
+        self.release(check)
+        self.assertEqual((self.call.status, self.tab.calls), ("ended", 0))
+
+    def test_an_old_check_does_not_start_a_newer_call(self):
+        old = self.start()
+        self.call.stop()
+        new = self.start()
+        self.release(old)
+        self.assertEqual((self.call.status, self.tab.calls), ("starting", 0))
+        self.release(new)
+        until(lambda: self.call.status == "talking")
+        self.assertEqual(self.tab.calls, 1)
+
+    def test_an_old_problem_does_not_end_a_newer_call(self):
+        old = self.start()
+        self.call.stop()
+        new = self.start()
+        self.release(old, Problem("spent", ""))
+        self.assertEqual((self.call.status, self.call.code), ("starting", ""))
+        self.release(new)
+        until(lambda: self.call.status == "talking")
+
+    def test_an_old_line_does_not_become_a_newer_call(self):
+        go, offers = threading.Event(), []
+        connect = self.voice.connect
+
+        def slow(offer, brief, on_event):
+            offers.append(on_event)
+            if len(offers) == 1:
+                go.wait(10)
+                raise Problem("refused", "")
+            return connect(offer, brief, on_event)
+
+        self.voice.connect = slow
+        self.release(self.start())
+        until(lambda: offers, what="the first offer")
+        self.call.stop()
+        self.release(self.start())
+        until(lambda: self.call.status == "talking")
+        go.set()
+        offers[0]("over", "spent", "")
+        time.sleep(0.3)
+        self.assertEqual((self.call.status, self.call.code), ("talking", ""))
 
 
 class Lines(CallCase):

@@ -81,7 +81,9 @@ class Call:
         self.need_click = False
         self.lines: list[dict[str, Any]] = []
         self.jobs: dict[str, Job] = {}
+        self._number = 0  # Which call this is. What was begun for another one is not for this one.
         self._asking = ""  # The agent whose question the user is answering now.
+        self._settling: set[str] = set()  # Agents that an answer or a stop is on its way to.
         self._ears = Ears()
         self._wanted: list[str] = []  # Requests in the voice's words, held until the user is done.
         self._held_at = 0.0
@@ -131,6 +133,8 @@ class Call:
             return
         if self._asking:
             self._try_answer()
+        if not self._asking and not self._settling:
+            self._next_question()
         if self._wanted and (self._ears.quiet_for() >= SETTLE_S
                              or now - self._held_at >= HOLD_MAX_S):  # fmt: skip
             self._dispatch()
@@ -147,15 +151,25 @@ class Call:
             self._end("long")
         elif now - self._plan_at > CHECK_PLAN_S:
             self._plan_at = now
-            threading.Thread(target=self._check_plan, daemon=True).start()
+            self._check(self._plan)
 
-    def _check_plan(self) -> None:
-        try:
-            self.post(self._plan, self.engine.check(), None)
-        except Problem as problem:
-            self.post(self._plan, None, problem)
+    def _check(self, then: Callable[..., None]) -> None:
+        """Ask the engine beside the call, which may take long, and go on with ``then``."""
+        number = self._number
 
-    def _plan(self, plan: Optional[dict[str, Any]], problem: Optional[Problem]) -> None:
+        def check() -> None:
+            try:
+                plan = self.engine.check()
+            except Problem as problem:
+                self.post(then, number, None, problem)
+            else:
+                self.post(then, number, plan, None)
+
+        threading.Thread(target=check, daemon=True).start()
+
+    def _plan(self, number: int, plan: Optional[dict[str, Any]], problem: Optional[Problem]) -> None:
+        if number != self._number:
+            return
         if plan:
             self.left = plan.get("left")
             self._touch()
@@ -172,31 +186,31 @@ class Call:
             return
         self.code = self.detail = ""
         self.lines, self.jobs, self._news, self._wanted = [], {}, [], []
-        self._ears, self._briefed, self._asking = Ears(), set(), ""
+        self._ears, self._briefed, self._asking, self._settling = Ears(), set(), "", set()
         self._rejoins, self.muted = [], False
         self.moved = self.need_click = False
         if not self.target:
             self._end("no_target")
             return
+        self._number += 1
         self.status, self._asked_start = "starting", time.monotonic()
         self._touch()
+        self._check(self._checked)
 
-        def check() -> None:
-            try:
-                plan = self.engine.check()
-            except Problem as problem:
-                self.post(self._end, problem.code, problem.detail)
-            else:
-                self.post(self._plan, plan, None)
-                self.page.call()
-
-        threading.Thread(target=check, daemon=True).start()
+    def _checked(self, number: int, plan: Optional[dict[str, Any]], problem: Optional[Problem]) -> None:
+        if number != self._number or self.status != "starting":
+            return  # The user hung up in the meantime, and may have called again.
+        if problem:
+            self._end(problem.code, problem.detail)
+            return
+        self._plan(number, plan, None)
+        self.page.call()
 
     def offer(self, sdp: str) -> str:
         """The page is ready to talk. Runs on the page's own thread and waits for the engine."""
         if self.status not in ("starting", "rejoining"):
             raise Problem("page_gone")
-        again = self.status == "rejoining"
+        number, again = self._number, self.status == "rejoining"
         order = strings.INSTRUCTIONS.format(language=self.words["language"])
         if self.config.get("instructions"):
             order += f"\nThe user's own wishes: {self.config['instructions']}\n"
@@ -204,12 +218,12 @@ class Call:
         brief = Brief(order + (strings.REJOINED if again else ""), history)
         try:
             answer = self.engine.connect(
-                sdp, brief, lambda kind, *values: self.post(self._event, kind, *values)
+                sdp, brief, lambda kind, *values: self.post(self._event_of, number, kind, *values)
             )
         except Problem as problem:
-            self.post(self._end, problem.code, problem.detail)
+            self.post(self._not_connected, number, problem)
             raise
-        self.post(self._connected, again)
+        self.post(self._connected, number, again)
         return str(answer)
 
     def _history(self) -> list[tuple[str, str]]:
@@ -221,7 +235,13 @@ class Call:
             found.append((line["role"], line["text"]))
         return [pair for pair in reversed(found) if pair[1].strip()]
 
-    def _connected(self, again: bool) -> None:
+    def _not_connected(self, number: int, problem: Problem) -> None:
+        if number == self._number:
+            self._end(problem.code, problem.detail)
+
+    def _connected(self, number: int, again: bool) -> None:
+        if number != self._number and (self.live or self.status == "starting"):
+            return  # A newer call is on, and the line of an older one ends when it gets its own.
         if self.status not in ("starting", "rejoining"):
             self._quietly(self.engine.hang_up)  # It was cancelled in the meantime.
             self.page.hang_up()
@@ -246,8 +266,10 @@ class Call:
     def _end(self, code: str, detail: str = "") -> None:
         if self.status in ("idle", "ended") and not code:
             return
+        self._number += 1
         self.status, self.code, self.detail = "ended", code, detail
         self.jobs, self._news, self._wanted, self._asking = {}, [], [], ""
+        self._settling = set()
         for lane in self._lanes.values():
             lane.jobs.put(None)
         self._lanes = {}
@@ -283,6 +305,10 @@ class Call:
         self.post(lambda: self._end(code) if self.status != "ended" else None)
 
     # -- what the engine tells us --
+
+    def _event_of(self, number: int, kind: str, *values: Any) -> None:
+        if number == self._number:
+            self._event(kind, *values)
 
     def _event(self, kind: str, *values: Any) -> None:
         if not self.live:
@@ -480,6 +506,7 @@ class Call:
             job.watch += 1
         if self._asking == address:
             self._asking = ""
+        self._settling.add(address)
         self._touch()
 
         def halt() -> None:
@@ -490,14 +517,16 @@ class Call:
             except Problem as problem:
                 self.post(self._end, problem.code, problem.detail)
                 return
-            if then:
-                self.post(self._deliver, address, then)
-            elif outcome == "still_working":
-                self.post(self._hear, "say", self.words["not_stopped"])
-            else:
-                self.post(self._hear, "say", self.words["stopped"])
+            self.post(self._halted, address, outcome, then)
 
         self._lane(address, halt)
+
+    def _halted(self, address: str, outcome: str, then: str) -> None:
+        self._settling.discard(address)
+        if then:
+            self._deliver(address, then)
+        else:
+            self._hear("say", self.words["not_stopped" if outcome == "still_working" else "stopped"])
 
     def _is_busy(self, address: str) -> bool:
         return any(a.get("address") == address and a.get("status") in ("working", "blocked")
@@ -529,10 +558,7 @@ class Call:
                     asked = ""
                     self.herdr.wait(address, 60)
                 elif word == "blocked":
-                    said = f"{status.get('title') or ''} {status.get('msg') or ''}".strip()
-                    question = question_on(
-                        self.herdr.read(address), str(status.get("kind") or ""), said
-                    )
+                    question = self._question_of(address, status)
                     if question.mark != asked:
                         asked = question.mark
                         self.post(self._question, job, watch, question)
@@ -623,11 +649,17 @@ class Call:
 
     # -- questions --
 
+    def _question_of(self, address: str, status: dict[str, Any], kind: str = "") -> Question:
+        """What an agent asks by its screen and its status together. Every look at it goes through
+        here, as two looks can only be compared when both have seen the same."""
+        said = f"{status.get('title') or ''} {status.get('msg') or ''}".strip()
+        return question_on(self.herdr.read(address), str(status.get("kind") or kind), said)
+
     def _question(self, job: Job, watch: int, question: Question) -> None:
         if not self._mine(job, watch):
             return
         job.state, job.question, job.told, job.heard_out = "blocked", question, 0.0, False
-        if self._asking in ("", job.address):
+        if self._asking == job.address or not (self._asking or self._settling):
             self._ask(job)
         self._touch()
 
@@ -643,7 +675,8 @@ class Call:
         self._hear("tell", "\n".join(lines), job)
 
     def _next_question(self) -> None:
-        waiting = [j for j in self.jobs.values() if j.state == "blocked" and j.question]
+        """Another agent may have asked something while the user was at the question before."""
+        waiting = [j for j in self.jobs.values() if j.state == "blocked" and j.question and not j.told]
         if waiting:
             self._ask(waiting[0])
 
@@ -661,7 +694,6 @@ class Call:
         job = self.jobs.get(self._asking)
         if not job or not job.question:
             self._asking = ""
-            self._next_question()
             return
         if not job.told or self._ears.quiet_for() < SETTLE_S:
             return
@@ -700,20 +732,22 @@ class Call:
         job.watch += 1  # A quick agent could be done, and the job closed, before the answer is.
         if self._asking == address:
             self._asking = ""
+        self._settling.add(address)  # The next question waits until the user heard how this one went.
         self._touch()
 
         def press() -> None:
             try:
-                now = question_on(self.herdr.read(address), question.kind)
+                status = self.herdr.get(address).get("status") or {}
+                now = self._question_of(address, status, question.kind)
                 if now.mark != question.mark:
                     self.post(self._changed, job, now)
                     return
                 self.herdr.keys(address, key or "esc")
                 for wait in (0.8, 1.6):
                     time.sleep(wait)
-                    state = (self.herdr.get(address).get("status") or {}).get("state")
-                    here = question_on(self.herdr.read(address), question.kind)
-                    if state != "blocked" or here.mark != question.mark:
+                    status = self.herdr.get(address).get("status") or {}
+                    here = self._question_of(address, status, question.kind)
+                    if status.get("state") != "blocked" or here.mark != question.mark:
                         self.post(self._answered, job, what, then)
                         return
                     if key and here.pointed == key:
@@ -728,6 +762,7 @@ class Call:
         self._lane(address, press)
 
     def _answered(self, job: Job, what: str, then: str) -> None:
+        self._settling.discard(job.address)
         if self.jobs.get(job.address) is not job:
             return
         job.state = "working"
@@ -741,14 +776,16 @@ class Call:
         self._touch()
 
     def _changed(self, job: Job, question: Question) -> None:
+        self._settling.discard(job.address)
         if self.jobs.get(job.address) is job:
             self._hear("say", self.words["changed"])
             self._follow(job, question.mark)
             self._question(job, job.watch, question)
 
     def _stuck(self, job: Job, question: Question) -> None:
+        self._settling.discard(job.address)
         if self.jobs.get(job.address) is job:
-            job.question = question
+            job.question, job.told = question, job.told or time.monotonic()  # It isn't read out again.
             self._hear("say", self.words["on_screen"])
             self._follow(job, question.mark)
             self._touch()

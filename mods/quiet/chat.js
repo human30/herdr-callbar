@@ -46,6 +46,7 @@ export class Chat {
     this.trouble = "";
     this.draft = "";
     this.files = [];
+    this.back = null; // What was refused and stands in the box again: { text, files }
     this.count = 30; // How many blocks are drawn, from the end.
     this.open = new Set(); // What was unfolded.
     this.paints = new Map(); // Code that has its colors.
@@ -73,7 +74,7 @@ export class Chat {
     if (this.reading) return;
     this.reading = true;
     try {
-      const changed = await this.look();
+      const { kind } = this.gauge, changed = await this.look() || kind !== this.gauge.kind;
       const asked = await this.ask(), filled = await this.gauge.look(cx);
       if (changed || asked || filled) cx.notify();
     } finally {
@@ -88,12 +89,19 @@ export class Chat {
     const before = this.state;
     if (!terminal || (!kind && !this.agent)) { this.state = "shell"; return before !== this.state; }
     if (!kind) { this.state = "unknown"; return before !== this.state; }
+    this.gauge.of(kind);
     const pid = terminal.foreground?.pid;
+    // Another program runs here now. It may go on with the same conversation, or have none yet.
+    const replaced = Boolean(this.record) && (kind !== this.kind || Boolean(pid && this.pid && pid !== this.pid));
     // Another conversation can take over in the same terminal, so the record is looked up again.
-    if (!this.record || pid !== this.pid || Date.now() - this.lookedAt > (onWindows(this.on) ? 15000 : 6000)) {
+    if (!this.record || replaced || pid !== this.pid || Date.now() - this.lookedAt > (onWindows(this.on) ? 15000 : 6000)) {
       this.lookedAt = Date.now();
       let place = null;
-      try { place = await this.find(terminal, kind); } catch (error) { return this.fail(error); }
+      try { place = await this.find(terminal, kind, replaced); } catch (error) {
+        if (replaced) { this.forget(); this.state = "none"; }
+        return this.fail(error) || before !== this.state;
+      }
+      if (replaced && (place !== this.place || kind !== this.kind)) this.forget();
       if (place) this.pid = pid;
       if (place && (place !== this.place || kind !== this.kind)) {
         this.begin(place, kind);
@@ -120,11 +128,12 @@ export class Chat {
   }
 
   /** The record of the conversation that is open. Where an agent leaves no sure sign of which one that
-   * is, it is the one whose words stand on the terminal's screen. */
-  async find(terminal, kind) {
+   * is, it is the one whose words stand on the terminal's screen. The one that was open until now has
+   * the first say, unless its program was replaced. */
+  async find(terminal, kind, replaced = false) {
     const found = (await kind.find(terminal)).filter(({ place }) => !this.others.has(place));
     if (!found.length || found[0].sure && found.length === 1) return found[0]?.place ?? null;
-    const now = kind === this.kind && this.record ? this.place : null;
+    const now = !replaced && kind === this.kind && this.record ? this.place : null;
     const screen = await this.read(200);
     if (now && (onScreen(this.log, screen) || Date.now() - this.doubted < 30000)) return now;
     this.doubted = Date.now();
@@ -136,6 +145,18 @@ export class Chat {
     }));
     const most = Math.max(0, ...seen), best = most > 0 ? others[seen.indexOf(most)] : null;
     return best ?? now ?? found.find((one) => one.sure)?.place ?? null;
+  }
+
+  /** Lets go of a conversation whose program is gone, and of all that was known from it. What was written
+   * here and not sent yet stays. */
+  forget() {
+    this.place = this.kind = this.record = this.log = this.pid = null;
+    this.made = this.madeFor = this.madeAt = null;
+    this.open.clear();
+    this.paints.clear();
+    this.count = 30;
+    for (const one of this.waiting) one.after = 0; // It counted what was said in the old one.
+    this.gauge.forget();
   }
 
   begin(place, kind) {
@@ -228,6 +249,7 @@ export class Chat {
   send(text, files) {
     const one = { text: text || files.map((f) => f.name).join(", "), files, at: Date.now(), sent: 0, after: this.entries.filter((e) => e.kind === "user").length };
     this.waiting.push(one);
+    this.back = null; // It went out with this one, or was thrown away.
     this.trouble = "";
     return (this.line = (this.line ?? Promise.resolve()).then(() => this.hand(one, text)));
   }
@@ -246,6 +268,19 @@ export class Chat {
       this.trouble = say("notSent", error instanceof Error ? error.message : "");
       return false;
     }
+  }
+
+  /** Takes back what could not be sent: after what came back before it, and before what was written and
+   * attached since then. Gives the text that belongs into the box. */
+  restore(text, files, since) {
+    const back = this.back ?? { text: "", files: [] };
+    const older = this.files.filter((file) => back.files.includes(file)), newer = this.files.filter((file) => !back.files.includes(file));
+    this.files = [...older, ...files, ...newer].filter((file, n, all) => all.findIndex((one) => one.path === file.path) === n);
+    // Where what came back before was changed in the box, all that stands there counts as the older part.
+    const as = !back.text || since === back.text || since.startsWith(`${back.text}\n\n`), end = as ? back.text.length : since.length;
+    const first = [since.slice(0, end), text].filter((one) => one.trim()).join("\n\n"), rest = since.slice(end).replace(/^\n\n/, "");
+    this.back = { text: first, files: [...older, ...files] };
+    return !rest.trim() || rest.trim() === text ? first : first ? `${first}\n\n${rest}` : rest;
   }
 
   /** Types it to the agent. */

@@ -69,7 +69,8 @@ def main():
 
     def get(world):
         found = terminal(world, address)
-        status = {"state": found["state"], "kind": found["kind"], "app": found["app"]}
+        status = {"state": found["state"], "kind": found["kind"], "app": found["app"],
+                  "title": found.get("title"), "msg": found.get("msg")}  # fmt: skip
         return {"address": address, "state": "live", "turn": found["turn"],
                 "status": status if found["reports"] else None}  # fmt: skip
 

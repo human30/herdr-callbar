@@ -240,11 +240,28 @@ herdr 막대 ───── 도우미(Python) ───────────
 
 음성 엔진은 바꿔 끼울 수 있어요. [`helper/callbar/engines`](helper/callbar/engines/__init__.py)에 적힌 일곱 가지만 할 줄 알면 돼요. Muse나 Gemini 라이브도 여기에 맞아요. 아직 들어 있는 건 `chatgpt` 하나예요.
 
-시험:
+Codex도 브라우저도 필요 없는 시험이에요. Python 3.9 이상과 Node 24만 있으면 돼요. 이 컴퓨터 안에서 지어낸 에이전트와 이야기하고, 아무것도 띄우지 않아요.
 
 ```sh
-npm install -g @openai/codex@0.180.0
+cd tests
+python3 -m unittest test_call test_page test_bar test_themes
+node --test chat.mjs
+```
+
+[CI](.github/workflows/ci.yml)가 Linux와 Mac에서 돌리는 것처럼 전부 해 보려면:
+
+```sh
+npm install -g @openai/codex@0.180.0    # 꼭 필요해요. 지어낸 ChatGPT와 이야기하니 로그인은 쓰지 않아요
 python3 -m unittest discover -s tests
+npm install -g playwright-core@1.63.0   # 소리 시험에만 필요해요. 깔려 있는 Chrome을 열어요
+cd tests && CALLBAR_SOUND=1 python3 -m unittest test_sound
+```
+
+소리는 `CALLBAR_SOUND`를 줄 때만 시험해요. Mac에서는 `test_install`과 `test_sound`가 창 없는 앱도 만들어서 Xcode 명령줄 도구가 필요해요. `test_windows`는 PowerShell이 없으면 건너뛰어요.
+
+화면을 띄워 보려면:
+
+```sh
 tests/stage/open "$(command -v herdr-app)" /tmp/stage dark ask ko  # 지어낸 대화로 화면을 띄워 봐요. 내 설정은 안 건드려요
 ```
 

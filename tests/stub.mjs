@@ -1,6 +1,6 @@
 // Stands in for what Herdr gives a mod, so that the mods' own code runs without it: elements are plain
 // records, and what the mod asks of Herdr is asked of globalThis.world.
-import { register } from "node:module";
+import { registerHooks } from "node:module";
 
 const kit = `
 const element = (name = "") => {
@@ -36,13 +36,9 @@ export const ScrollHandle = { new: () => ({ scroll_to_item() {}, content_size: (
 `;
 const names = "agents spaces panes terminals focused layout theme settings run exec hc home appHome checking props window nextCommand openOverlay closeOverlay pickFiles pickFolder setAgentOrder knownAgents machines placement shared setShared";
 const herdr = names.split(" ").map((n) => `export const ${n} = (...a) => globalThis.world.${n}(...a);`).join("\n");
-const hooks = `
-const made = ${JSON.stringify({ "gpui-kit": kit, "gpui-base": kit, herdr })};
-export async function resolve(name, context, next) {
-  return name in made ? { url: "stub:" + name, shortCircuit: true } : next(name, context);
-}
-export async function load(url, context, next) {
-  return url.startsWith("stub:") ? { format: "module", source: made[url.slice(5)], shortCircuit: true }
-    : url.includes("/mods/") ? next(url, { ...context, format: "module" }) : next(url, context);
-}`;
-register("data:text/javascript," + encodeURIComponent(hooks));
+const made = { "gpui-kit": kit, "gpui-base": kit, herdr };
+registerHooks({
+  resolve: (name, context, next) => (name in made ? { url: "stub:" + name, shortCircuit: true } : next(name, context)),
+  load: (url, context, next) => (url.startsWith("stub:") ? { format: "module", source: made[url.slice(5)], shortCircuit: true }
+    : url.includes("/mods/") ? next(url, { ...context, format: "module" }) : next(url, context)),
+});

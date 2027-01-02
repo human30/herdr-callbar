@@ -22,6 +22,7 @@ _MAX_BODY = 256 * 1024
 _LOOK_S = 20.0
 _CALL_WAIT_S = 6.0
 _APP_WAIT_S = 12.0
+_OFFER_WAIT_S = 90.0  # Long enough for macOS's question about the microphone.
 _BEAT_S = 5.0
 
 
@@ -42,8 +43,9 @@ class Page:
         self._tab: Optional[queue.Queue[Optional[dict[str, Any]]]] = None
         self._lock = threading.Lock()
         self._joined = threading.Event()
-        self._offered = threading.Event()
-        self.wanted = False
+        self._settled = threading.Event()  # No offer is waited for. Every call gets a new one of these.
+        self._settled.set()
+        self._told: Any = None  # The page that was told to call, and for which call.
 
     def join(self, in_app: bool = False) -> "queue.Queue[Optional[dict[str, Any]]]":
         tab: queue.Queue[Optional[dict[str, Any]]] = queue.Queue()
@@ -53,12 +55,11 @@ class Page:
                 tab.put(None)
                 return tab
             old, self._tab = self._tab, tab
+            self._tell(self._settled)
         self._joined.set()
         if old:
             old.put({"do": "retire"})
             old.put(None)
-        if self.wanted:
-            tab.put({"do": "call"})
         return tab
 
     def leave(self, tab: Any) -> bool:
@@ -75,19 +76,36 @@ class Page:
             self._tab.put(order)
             return True
 
-    def _answers(self) -> bool:
-        """Wait for the app's offer, which can hang on the user's yes for the microphone."""
-        while not self._offered.wait(0.3):
-            if self._tab is None:
-                return False
+    def _ask(self, settled: threading.Event) -> bool:
+        with self._lock:
+            return self._tell(settled)
+
+    def _tell(self, settled: threading.Event) -> bool:
+        """With the lock held: tell the page to call, unless that was called off. So no such order
+        follows a hang-up, and a page that joins just now isn't told twice, which would start it over."""
+        if self._tab is None or settled.is_set():
+            return False
+        if self._told != (self._tab, settled):
+            self._told = (self._tab, settled)
+            self._tab.put({"do": "call"})
         return True
 
-    def _call_app(self) -> bool:
+    def _answers(self, settled: threading.Event) -> bool:
+        """Wait for the app's offer, which can hang on the user's yes for the microphone."""
+        until = time.monotonic() + _OFFER_WAIT_S
+        while not settled.wait(0.3):
+            if self._tab is None:
+                return False
+            if time.monotonic() > until:
+                settled.set()  # It is there and says nothing. Nobody waits for it any longer.
+        return True
+
+    def _call_app(self, settled: threading.Event) -> bool:
         assert self._launch is not None
-        if self._send({"do": "call"}) and self._answers():
+        if self._ask(settled) and self._answers(settled):
             return True
         for _ in range(2):  # Once more, because it may have ended just as it was asked.
-            if not self.wanted:
+            if settled.is_set():
                 return True
             self._joined.clear()
             handle = os.open(self._address, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
@@ -95,41 +113,52 @@ class Page:
                 file.write(self.url)
             if not self._launch(self._address):
                 return False
-            if self._joined.wait(_APP_WAIT_S) and self._answers():
+            if self._joined.wait(_APP_WAIT_S) and self._answers(settled):
                 return True
         return False
 
-    def call(self) -> None:
-        """Have the page make an offer; open one if there is none or the old one sleeps."""
-        self.wanted = True
-        self._offered.clear()
+    def call(self) -> threading.Thread:
+        """Have the page make an offer. This returns at once, and what it takes to get one goes on
+        in the thread it returns, until there is an offer, a hang-up or a newer call."""
+        with self._lock:
+            self._settled.set()
+            settled = self._settled = threading.Event()
+        calling = threading.Thread(target=self._call, args=(settled,), daemon=True)
+        calling.start()
+        return calling
+
+    def _call(self, settled: threading.Event) -> None:
+        """Ask the page that is there; open one if there is none or the old one sleeps."""
         if self.in_app:
-            if self._call_app() or not self.wanted:
+            if self._call_app(settled):
                 return
             with self._lock:
+                if settled.is_set():
+                    return
                 self.in_app, self.why = False, "app_silent"
             self.on_why()
-        if self._send({"do": "call"}) and self._offered.wait(_CALL_WAIT_S):
+        if self._ask(settled) and settled.wait(_CALL_WAIT_S):
             return
-        if not self.wanted:
+        if settled.is_set():
             return
         # Behind the window once the microphone is allowed, in front as long as it isn't.
         quiet = os.path.exists(self._allowed)
         self._open(quiet)
-        if quiet and not self._offered.wait(_CALL_WAIT_S * 2) and self.wanted:
+        if quiet and not settled.wait(_CALL_WAIT_S * 2):
             self._open(False)
 
     def offered(self) -> None:
-        self.wanted = False
-        self._offered.set()
+        with self._lock:
+            self._settled.set()
         if not self.in_app:
             with open(self._allowed, "w", encoding="utf-8"):
                 pass
 
     def hang_up(self) -> None:
-        self.wanted = False
-        self._offered.set()
-        self._send({"do": "hang_up"})
+        with self._lock:
+            self._settled.set()
+            if self._tab is not None:
+                self._tab.put({"do": "hang_up"})
 
     def end(self) -> None:
         """The helper ends. The app ends with it, and a tab says so."""

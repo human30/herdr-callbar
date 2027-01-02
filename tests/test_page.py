@@ -10,7 +10,7 @@ from urllib.request import ProxyHandler, build_opener
 
 from world import CallCase, until
 
-from callbar import server
+from callbar import call as call_module, server
 
 opener = build_opener(ProxyHandler({}))
 
@@ -44,10 +44,8 @@ class Carrier(unittest.TestCase):
             found.append(order and order["do"])
 
     def call(self):
-        calling = threading.Thread(target=self.page.call, daemon=True)
-        calling.start()
         self.addCleanup(self.page.hang_up)
-        return calling
+        return self.page.call()
 
     def test_the_app_is_started_once_and_stays(self):
         calling = self.call()
@@ -95,6 +93,89 @@ class Carrier(unittest.TestCase):
         self.page.hang_up()
         calling.join(2)
         self.assertEqual((calling.is_alive(), self.whys), (False, []))
+
+    def test_an_app_that_says_nothing_is_not_waited_for_forever(self):
+        wait, server._OFFER_WAIT_S = server._OFFER_WAIT_S, 0.1
+        self.addCleanup(setattr, server, "_OFFER_WAIT_S", wait)
+        calling = self.call()
+        calling.join(5)
+        self.assertEqual((calling.is_alive(), self.whys, len(self.launched)), (False, [], 1))
+
+    def test_a_newer_call_takes_the_place_of_one_that_waits(self):
+        app = self.page.join(in_app=True)
+        first = self.call()
+        self.assertEqual(self.orders(app), ["call"])
+        self.page.hang_up()
+        second = self.call()
+        first.join(2)
+        self.assertEqual((first.is_alive(), second.is_alive()), (False, True))
+        self.assertEqual(self.orders(app), ["hang_up", "call"])
+        self.page.offered()
+        second.join(2)
+        self.assertEqual((second.is_alive(), self.launched), (False, []))
+
+    def test_an_app_that_joins_while_a_call_begins_is_told_once(self):
+        go, calling = threading.Event(), self.page._call
+        self.page._call = lambda settled: go.wait(5) and calling(settled)
+        first = self.call()
+        app = self.page.join(in_app=True)  # Before the thread of that call has come to ask it.
+        go.set()
+        self.assertEqual(self.orders(app), ["call"])
+        again = self.page.join(in_app=True)  # Another one hasn't been told yet.
+        self.assertEqual((self.orders(app), self.orders(again)), (["retire", None], ["call"]))
+        self.page.offered()
+        first.join(2)
+        self.call()
+        self.assertEqual((self.orders(again), self.launched), (["call"], []))
+
+    def test_no_order_to_call_follows_a_hang_up(self):
+        app = self.page.join(in_app=True)
+        for _ in range(50):
+            calling = self.page.call()
+            self.page.hang_up()
+            calling.join(2)
+        orders = self.orders(app)
+        self.assertEqual((orders[-1], orders.count("hang_up"), self.launched), ("hang_up", 50, []))
+        self.assertNotIn(("call", "call"), list(zip(orders, orders[1:])))
+
+
+class Silent(CallCase):
+    """The Mac's app stays connected and makes no offer, when a call that dropped is dialled again."""
+
+    def setUp(self):
+        super().setUp()
+        self.launched = []
+        self.page = server.Page("http://127.0.0.1:1/secret/", self.folder,
+                                launch=lambda file: self.launched.append(file) or True)  # fmt: skip
+        self.app = self.page.join(in_app=True)
+        self.addCleanup(self.page.hang_up)
+        self.call.page = self.page
+        self.call.start()
+        self.assertEqual(self.order(), "call")
+        self.page.offered()
+        self.call.offer("offer")
+        until(lambda: self.call.status == "talking")
+        self.voice.on_event("over", "dropped", "")
+        self.assertEqual(self.order(), "call")
+        self.assertEqual(self.call.status, "rejoining")
+
+    def order(self):
+        """The next thing the app is told to do, apart from what it only passes on to the voice."""
+        while (order := self.app.get(timeout=5))["do"] == "frames":
+            pass
+        return order["do"]
+
+    def test_hanging_up_is_heard(self):
+        self.call.stop()
+        until(lambda: self.call.status == "ended", 2, "the end of the call")
+        self.assertEqual((self.call.code, self.order()), ("", "hang_up"))
+
+    def test_it_ends_by_itself(self):
+        wait, call_module.START_S = call_module.START_S, 0.1
+        self.addCleanup(setattr, call_module, "START_S", wait)
+        until(lambda: self.call.status == "ended", 2, "the end of the call")
+        self.assertEqual((self.call.code, self.order()), ("dropped", "hang_up"))
+        self.assertEqual(self.launched, [])
 
 
 class Idle(CallCase):

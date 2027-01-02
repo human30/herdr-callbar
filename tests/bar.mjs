@@ -1,6 +1,6 @@
 // Runs the bar's own code without Herdr: its modules are stood in for, its elements are plain
 // records. Reads one JSON command per line and answers with what the bar shows.
-import { register } from "node:module";
+import { registerHooks } from "node:module";
 import { createInterface } from "node:readline";
 
 const stub = `
@@ -32,16 +32,12 @@ export const props = () => w.props, shared = (k) => w.shared[k], setShared = (k,
 export const nextCommand = () => new Promise((done) => { w.command = done; });
 export const openOverlay = (s) => { w.ran.push(["overlay", s]); return "o1"; }, closeOverlay = () => {}, placement = () => w.placement ?? null;
 `;
-const hooks = `
-const made = ${JSON.stringify({ "gpui-kit": stub, "gpui-base": stub, herdr })};
-export async function resolve(name, context, next) {
-  return name in made ? { url: "stub:" + name, shortCircuit: true } : next(name, context);
-}
-export async function load(url, context, next) {
-  return url.startsWith("stub:") ? { format: "module", source: made[url.slice(5)], shortCircuit: true }
-    : url.includes("/mods/") ? next(url, { ...context, format: "module" }) : next(url, context);
-}`;
-register("data:text/javascript," + encodeURIComponent(hooks));
+const made = { "gpui-kit": stub, "gpui-base": stub, herdr };
+registerHooks({
+  resolve: (name, context, next) => (name in made ? { url: "stub:" + name, shortCircuit: true } : next(name, context)),
+  load: (url, context, next) => (url.startsWith("stub:") ? { format: "module", source: made[url.slice(5)], shortCircuit: true }
+    : url.includes("/mods/") ? next(url, { ...context, format: "module" }) : next(url, context)),
+});
 
 const program = (key, name) => ({ key, name, icon: `icons/${key}.svg`, tint: false });
 const agent = (address, key, name, space, focused) => ({

@@ -56,7 +56,8 @@ export class Column {
     cx.notify();
     cx.spawn(async (cx) => {
       const sent = await chat.send(text, files);
-      if (!sent) { chat.files = files; if (this.chat === chat && !this.input.value()) this.input.set_value(text); else chat.draft ||= text; }
+      if (!sent && this.chat === chat) this.input.set_value(chat.restore(text, files, this.input.value()));
+      else if (!sent) chat.draft = chat.restore(text, files, chat.draft);
       cx.notify();
     });
   }
